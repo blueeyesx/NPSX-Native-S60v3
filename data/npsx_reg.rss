@@ -1,4 +1,4 @@
 #include <appinfo.rh>
 UID2 KUidAppRegistrationResourceFile
 UID3 0xE6A7C921
-RESOURCE APP_REGISTRATION_INFO { app_file = "npsx"; }
+RESOURCE APP_REGISTRATION_INFO { app_file = "npsx"; localisable_resource_file = "\\resource\\apps\\npsx_loc"; }
