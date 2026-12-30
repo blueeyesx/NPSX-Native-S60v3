@@ -92,6 +92,8 @@ static void LoadCoverL(RFs& aFs, const TDesC& aFile, TUint32* aOut)
     CleanupStack::PopAndDestroy(3, dec);
     }
 
+#include "game.h"
+
 class CFlow : public CCoeControl
     {
 public:
@@ -114,7 +116,7 @@ public:
         }
     ~CFlow()
         {
-        delete iTick; delete iGc; delete iDev; delete iBack;
+        delete iGame; delete iTick; delete iGc; delete iDev; delete iBack;
         iGames.ResetAndDestroy();
         if (iSmall) iCoeEnv->ScreenDevice()->ReleaseFont(iSmall);
         if (iBig) iCoeEnv->ScreenDevice()->ReleaseFont(iBig);
@@ -159,8 +161,7 @@ public:
             case EKeyDevice3: case EKeyEnter:
                 if (n)
                     {
-                    CAknInformationNote* note = new (ELeave) CAknInformationNote;
-                    note->ExecuteLD(_L("Layar game belum diporting"));
+                    StartL(TInt(iTarget + 0.5));
                     }
                 break;
             case EKeyBackspace: case EKeyEscape:    // Clear / Backspace
@@ -181,6 +182,31 @@ public:
         return EKeyWasConsumed;
         }
 private:
+    CGame* iGame;
+    CAknAppUi* Ui() { return static_cast<CAknAppUi*>(CEikonEnv::Static()->EikAppUi()); }
+    void StartL(TInt aIndex)
+        {
+        iTick->Cancel();
+        CGame* g = new (ELeave) CGame;
+        TRAPD(err, g->ConstructL(Rect(), iGames[aIndex]->iPath, iFlip, TCallBack(Done, this)); Ui()->AddToStackL(g, ECoeStackPriorityDefault + 1));
+        if (err != KErrNone)
+            {
+            delete g;
+            CAknInformationNote* note = new (ELeave) CAknInformationNote;
+            note->ExecuteLD(_L("Game gagal dimuat"));
+            return;
+            }
+        iGame = g;
+        Ui()->SetKeyBlockMode(ENoKeyBlock);
+        }
+    static TInt Done(TAny* aSelf)
+        {
+        CFlow& f = *static_cast<CFlow*>(aSelf);
+        f.Ui()->RemoveFromStack(f.iGame);
+        delete f.iGame; f.iGame = NULL;
+        f.DrawNow();
+        return 0;
+        }
     void Quit()
         {
         iTick->Cancel();
