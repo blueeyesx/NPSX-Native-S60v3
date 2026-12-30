@@ -1,0 +1,20 @@
+TARGET       npsx.exe
+TARGETTYPE   exe
+UID          0x100039CE 0xE6A7C921
+EPOCSTACKSIZE 0x5000
+EPOCHEAPSIZE  0x100000 0x2000000
+USERINCLUDE   ../src
+SYSTEMINCLUDE \epoc32\include
+LANG SC
+SOURCEPATH ../src
+SOURCE npsx.cpp
+SOURCEPATH ../data
+START RESOURCE npsx.rss
+HEADER
+TARGETPATH \resource\apps
+END
+START RESOURCE npsx_reg.rss
+TARGETPATH \private\10003a3f\apps
+END
+LIBRARY euser.lib cone.lib eikcore.lib avkon.lib apparc.lib ws32.lib
+LIBRARY bitgdi.lib gdi.lib fbscli.lib efsrv.lib imageconversion.lib
