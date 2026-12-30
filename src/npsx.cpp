@@ -12,6 +12,7 @@
 #include <bitdev.h>
 #include <bitstd.h>
 #include <f32file.h>
+#include <e32math.h>
 #include <imageconversion.h>
 
 const TUid KUidNpsx = { 0xE6A7C921 };
@@ -158,6 +159,7 @@ private:
             TPtrC ext = p.Ext();
             if (ext.CompareF(_L(".cue")) && ext.CompareF(_L(".iso")) && ext.CompareF(_L(".img")) &&
                 ext.CompareF(_L(".chd")) && ext.CompareF(_L(".pbp")) && ext.CompareF(_L(".bin"))) continue;
+            if (p.Name().Left(4).CompareF(_L("scph")) == 0) continue;   // BIOS, bukan game
             TFileName base(aDir); base.Append(p.Name());
             if (!ext.CompareF(_L(".bin")))
                 {
@@ -195,7 +197,26 @@ private:
         gc->Clear();
         gc->UseFont(iSmall);
         gc->SetPenColor(KRgbWhite);
-        gc->DrawText(aGame.iTitle, TRect(4, 0, KArt - 4, KArt), KArt / 2 + 6, CGraphicsContext::ECenter);
+        TPtrC rest(aGame.iTitle);
+        TPtrC line[5];
+        TInt n = 0;
+        while (rest.Length() && n < 5)
+            {
+            TInt fit = Max(1, iSmall->TextCount(rest, KArt - 8));
+            if (fit < rest.Length())
+                {
+                TInt sp = rest.Left(fit + 1).LocateReverse(' ');
+                if (sp > 0) fit = sp;
+                }
+            line[n++].Set(rest.Left(fit));
+            rest.Set(rest.Mid(fit));
+            while (rest.Length() && rest[0] == ' ') rest.Set(rest.Mid(1));
+            }
+        for (TInt i = 0; i < n; i++)
+            {
+            TInt y = (KArt - n * 22) / 2 + i * 22;
+            gc->DrawText(line[i], TRect(4, y, KArt - 4, y + 22), 17, CGraphicsContext::ECenter);
+            }
         gc->DiscardFont();
         delete gc;
         Resample(*b, aGame.iArt);
@@ -237,6 +258,26 @@ private:
             }
         iBack->UnlockHeap();
         }
+    // Garis halus tebal 3 px (putih), ujung bulat
+    void Line(TReal x0, TReal y0, TReal x1, TReal y1)
+        {
+        TSize s = iBack->SizeInPixels();
+        TInt stride = CFbsBitmap::ScanLineLength(s.iWidth, EColor16MU) / 4;
+        TReal vx = x1 - x0, vy = y1 - y0, l2 = vx * vx + vy * vy;
+        iBack->LockHeap();
+        TUint32* dst = iBack->DataAddress();
+        for (TInt y = Max(0, TInt(Min(y0, y1)) - 3); y < Min(s.iHeight, TInt(Max(y0, y1)) + 4); y++)
+            for (TInt x = Max(0, TInt(Min(x0, x1)) - 3); x < Min(s.iWidth, TInt(Max(x0, x1)) + 4); x++)
+                {
+                TReal qx = x + 0.5 - x0, qy = y + 0.5 - y0;
+                TReal t = l2 > 0 ? Max(0.0, Min(1.0, (qx * vx + qy * vy) / l2)) : 0.0;
+                TReal dx = qx - t * vx, dy = qy - t * vy, len;
+                Math::Sqrt(len, dx * dx + dy * dy);
+                TReal cv = Min(1.0, 2.0 - len);
+                if (cv > 0) dst[y * stride + x] = Mix(dst[y * stride + x], 0xffffff, TInt(cv * 256));
+                }
+        iBack->UnlockHeap();
+        }
     void Text(const CFont* aFont, const TDesC& aText, TInt aTop, TInt aHeight, TRgb aColor)
         {
         TInt w = Size().iWidth - 32;
@@ -263,13 +304,22 @@ private:
         iGc->SetBrushStyle(CGraphicsContext::ENullBrush);
         iGc->SetPenColor(TRgb(110, 110, 110));
         iGc->DrawRoundRect(er, TSize(10, 10));
-        TPoint c = er.Center();
-        iGc->SetPenColor(KRgbWhite);
-        iGc->SetPenSize(TSize(3, 3));
-        iGc->DrawLine(c + TPoint(-11, 11), c + TPoint(11, -11));
-        iGc->DrawLine(c + TPoint(-1, -11), c + TPoint(11, -11));
-        iGc->DrawLine(c + TPoint(11, -11), c + TPoint(11, 1));
-        iGc->SetPenSize(TSize(1, 1));
+        // Ikon "kembali" melengkung ala NGBA
+        TReal mx = er.Center().iX + 5.5, ccx = er.Center().iX, k = 11;
+        TReal tx = ccx - k * 1.15, top = er.Center().iY - k * 0.35, r = k * 0.65, my = top + r;
+        Line(tx, top, tx + r, top - r);
+        Line(tx, top, tx + r, top + r);
+        Line(tx, top, mx, top);
+        TReal px = mx, py = top;
+        for (TInt q = 1; q <= 10; q++)
+            {
+            TReal a = -1.5708 + 3.14159 * q / 10, cs_, sn_;
+            Math::Cos(cs_, a); Math::Sin(sn_, a);
+            Line(px, py, mx + r * cs_, my + r * sn_);
+            px = mx + r * cs_; py = my + r * sn_;
+            }
+        Line(px, py, ccx - k * 0.5, py);
+        TBool wide = W > H;
 
         if (!n)
             {
@@ -280,17 +330,18 @@ private:
             {
             TInt idx = Max(0, Min(TInt(iTarget + 0.5), n - 1));
             TInt mid = Max(0, Min(TInt(iPos + 0.5), n - 1));
-            Text(iSmall, _L("NPSX"), 12, 24, TRgb(220, 220, 220));
-            Text(iBig, iGames[idx]->iTitle, 38, 36, KRgbWhite);
+            Text(iSmall, _L("NPSX"), wide ? 4 : 12, wide ? 20 : 24, TRgb(220, 220, 220));
+            Text(iBig, iGames[idx]->iTitle, wide ? 23 : 38, wide ? 32 : 36, KRgbWhite);
             TInt cs = Min(H * 67 / 100, W / 2);
-            TInt cx = W / 2, cy = Max(H * 54 / 100, 80 + cs / 2);
+            TInt cx = W / 2, cy = wide ? 58 + cs / 2 : H * 52 / 100;   // landscape: di antara judul dan slider
             // urutan gambar: kiri jauh, kanan jauh, lalu tengah
             for (TInt i = Max(0, mid - 3); i < mid; i++) Cover(i, cs, cx, cy);
             for (TInt j = Min(n - 1, mid + 3); j >= mid; j--) Cover(j, cs, cx, cy);
             }
 
         TReal ratio = n > 1 ? iPos / (n - 1) : 0.5;
-        TRect pill(TPoint((W - 160) / 2 + TInt(108 * ratio), H - 16), TSize(52, 9));
+        TInt track = Min(160, W - 144);   // jangan menabrak tombol keluar saat potret
+        TRect pill(TPoint((W - track) / 2 + TInt((track - 52) * ratio), H - 16), TSize(52, 9));
         Blit(pill, NULL, 0x6e87a0, 140, EFalse);
         iGc->SetPenColor(TRgb(99, 110, 121));
         iGc->DrawRoundRect(pill, TSize(4, 4));
