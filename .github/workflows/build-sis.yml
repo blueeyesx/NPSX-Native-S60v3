@@ -145,6 +145,16 @@ jobs:
             echo "--- diagnosis perl/make ($edition) ---"
             type -a perl make
             ls -ld "$EPOCROOT/epoc32/tools/perl" || true
+            # SDK FP1 tanpa Open C: pinjam header dan import library libc/libm dari SDK FP2
+            if [ ! -f "$EPOCROOT/epoc32/include/stdapis/string.h" ]; then
+              H=$(find -L "$TOOLCHAIN" -ipath '*/epoc32/include/stdapis/string.h' | head -1)
+              test -n "$H" || { echo "::error::header Open C tidak ada di toolchain"; find -L "$TOOLCHAIN" -iname 'string.h' -o -iname '*openc*'; exit 1; }
+              SRC=$(dirname "$(dirname "$(dirname "$(dirname "$H")")")")
+              cp -a "$(dirname "$H")" "$EPOCROOT/epoc32/include/stdapis"
+              find -L "$SRC/epoc32/release" \( -iname 'libc.*' -o -iname 'libm.*' \) | while read -r lib; do
+                dst="${EPOCROOT%/}/${lib#$SRC/}"; mkdir -p "$(dirname "$dst")"; cp -n "$lib" "$dst"; echo "Open C: $dst"
+              done
+            fi
             bash "$work/build-core.sh" "$work" || { cp "$work/core.log" "$OUT/logs/$edition-core.log" || true; exit 1; }
             for p in armv5 gcce; do
               mkdir -p "$EPOCROOT/epoc32/release/$p/urel"
