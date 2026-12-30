@@ -1,0 +1,61 @@
+name: Build core PS1 (S60v3 FP1 + FP2)
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/build-core.yml", "vendor/**", "patches/**"]
+jobs:
+  core:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ed: FP1, env: env-fp1.sh }
+          - { ed: FP2, env: env.sh }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y build-essential unzip curl git python3 unshield libc6:i386 libstdc++6:i386
+          git clone --depth 1 https://github.com/RetroSym/symbian-s60v3-toolchain.git "$RUNNER_TEMP/tc"
+          cd "$RUNNER_TEMP/tc"
+          sed -i "s#FILES=\$(cut -d' ' -f3 SHA256SUMS)#FILES=\$(grep -v 'Nokia_Symbian_Belle_SDK_v1.0.zip' SHA256SUMS | cut -d' ' -f3)#" fetch.sh
+          WITH_FP1=1 bash setup.sh
+      - name: Patch core
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          mk = Path("vendor/pcsx_rearmed/Makefile.libretro")
+          src = mk.read_text()
+          patch = Path("patches/symbian-platform.patch.txt").read_text()
+          block = "\n".join(l for l in patch.splitlines() if not l.lstrip().startswith("#")).strip() + "\n\n"
+          # N95/N82/E72 = ARM1136 (ARMv6), bukan ARMv6k seperti E6
+          block = block.replace("armv6k", "armv6").replace("arm1176jzf-s", "arm1136jf-s")
+          if "else ifeq ($(platform), symbian)" not in src:
+              assert "# Xbox 360" in src, "titik sisip tidak ditemukan"
+              src = src.replace("# Xbox 360", block + "# Xbox 360", 1)
+          if "$(OBJDIR)/%.o: %.s\n" not in src:
+              src += "\n$(OBJDIR)/%.o: %.s\n\t@mkdir -p $(dir $@)\n\t$(CC) $(CFLAGS) -c -o $@ $<\n"
+          mk.write_text(src)
+          PY
+          python3 patches/dynarec/patch_dynarec.py vendor/pcsx_rearmed
+          python3 patches/sio/patch_sio.py vendor/pcsx_rearmed
+      - name: Kompilasi
+        run: |
+          set -o pipefail
+          source "$RUNNER_TEMP/tc/${{ matrix.env }}"
+          cd vendor/pcsx_rearmed
+          make -k -j4 -f Makefile.libretro platform=symbian \
+            SYMBIAN_SDK="${EPOCROOT%/}" NPSX_COMPAT="$GITHUB_WORKSPACE/patches/compat" \
+            CC=arm-none-symbianelf-gcc CXX=arm-none-symbianelf-g++ \
+            AR=arm-none-symbianelf-ar LD=arm-none-symbianelf-ld 2>&1 | tee "$GITHUB_WORKSPACE/core-${{ matrix.ed }}.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-${{ matrix.ed }}
+          path: |
+            core-${{ matrix.ed }}.log
+            vendor/pcsx_rearmed/*.a

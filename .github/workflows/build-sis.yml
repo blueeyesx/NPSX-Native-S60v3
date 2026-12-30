@@ -8,6 +8,9 @@ on:
       - "src/**"
       - "group/**"
       - "data/**"
+      - "vendor/**"
+      - "patches/**"
+      - "build-core.sh"
       - "tools/**"
       - ".github/workflows/build-sis.yml"
 
@@ -142,6 +145,12 @@ jobs:
             echo "--- diagnosis perl/make ($edition) ---"
             type -a perl make
             ls -ld "$EPOCROOT/epoc32/tools/perl" || true
+            bash "$work/build-core.sh" "$work" || { cp "$work/core.log" "$OUT/logs/$edition-core.log" || true; exit 1; }
+            for p in armv5 gcce; do
+              mkdir -p "$EPOCROOT/epoc32/release/$p/urel"
+              cp "$work/vendor/pcsx_rearmed/pcsx_rearmed_libretro_symbian.a" "$EPOCROOT/epoc32/release/$p/urel/pcsx_rearmed_libretro_symbian.lib"
+            done
+            cd "$work/group"
             echo "--- bldmake ($edition) ---"
             bldmake bldfiles 2>&1 | tee "$OUT/logs/$edition-bldmake.log"
             # Generate project-specific GCCE makefiles first. Recursive GNU make
