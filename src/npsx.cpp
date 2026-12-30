@@ -135,14 +135,14 @@ public:
                     note->ExecuteLD(_L("Layar game belum diporting"));
                     }
                 break;
-            case EKeyBackspace: case EKeyEscape:   // Clear / Backspace
+            case EKeyBackspace: case EKeyEscape:    // Clear / Backspace
                 Quit(); break;
-            case EKeyDevice0:   // softkey kiri: keluar saat landscape
-                if (Size().iWidth <= Size().iHeight) return EKeyWasNotConsumed;
-                Quit(); break;
-            case EKeyDevice1:   // softkey kanan: keluar saat potret
-                if (Size().iWidth > Size().iHeight) return EKeyWasNotConsumed;
-                Quit(); break;
+            case EKeyDevice0:   // softkey kiri: hanya landscape
+                if (Size().iWidth > Size().iHeight) Quit();
+                break;
+            case EKeyDevice1:   // softkey kanan: hanya potret
+                if (Size().iWidth <= Size().iHeight) Quit();
+                break;
             case '*':   // Auto -> Potret -> Landscape
                 {
                 iOrient = (iOrient + 1) % 3;
