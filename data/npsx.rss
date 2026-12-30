@@ -4,4 +4,4 @@ NAME NPSX
 #include <avkon.rsg>
 RESOURCE RSS_SIGNATURE {}
 RESOURCE TBUF r_default_document_name { buf = ""; }
-RESOURCE EIK_APP_INFO { cba = R_AVKON_SOFTKEYS_OPTIONS_BACK; }
+RESOURCE EIK_APP_INFO { }   // tanpa bar softkey, sama seperti NGBA
