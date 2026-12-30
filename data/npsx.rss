@@ -4,13 +4,4 @@ NAME NPSX
 #include <avkon.rsg>
 RESOURCE RSS_SIGNATURE {}
 RESOURCE TBUF r_default_document_name { buf = ""; }
-// Label spasi: tidak terlihat, tapi softkey tetap mengirim perintah
-RESOURCE CBA r_npsx_cba
-    {
-    buttons =
-        {
-        CBA_BUTTON { id = 0x6001; txt = " "; },   // softkey kiri
-        CBA_BUTTON { id = 0x6002; txt = " "; }    // softkey kanan
-        };
-    }
-RESOURCE EIK_APP_INFO { cba = r_npsx_cba; }
+RESOURCE EIK_APP_INFO { cba = R_AVKON_SOFTKEYS_OPTIONS_BACK; }
