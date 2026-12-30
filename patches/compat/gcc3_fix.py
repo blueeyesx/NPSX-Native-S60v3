@@ -34,8 +34,14 @@ for d, _, fs in os.walk("deps/libchdr/deps"):
             edit(os.path.join(d, f), lambda s: s if "Lz_Int64" in s else
                  "#define Int64 Lz_Int64\n#define UInt64 Lz_UInt64\n" + guard("Byte")(s))
 
-edit("deps/libretro-common/streams/file_stream.c", lambda s: s if "NPSX_VA" in s else
-     re.sub(r"((?:^#include[^\n]*\n)+)", r"\1#undef va_arg\n#define va_arg(a, t) __builtin_va_arg(a, t) /* NPSX_VA */\n", s, count=1, flags=re.M))
+# va_list milik Open C tidak dikenali va_arg: baca lewat tipe bawaan GCC (ukurannya sama, 1 pointer)
+def va_fix(s):
+    if "NPSX_ARG" in s:
+        return s
+    s = re.sub(r"va_arg\(\*args,\s*([^()]+?)\)", r"NPSX_ARG(args, \1)", s)
+    mac = "#define NPSX_ARG(a, t) ((t)__builtin_va_arg(*(__builtin_va_list*)(a), void*))\n"
+    return s.replace("#include <string/rstrtod.h>\n", "#include <string/rstrtod.h>\n" + mac, 1) if "#include <string/rstrtod.h>\n" in s else mac + s
+edit("deps/libretro-common/streams/file_stream.c", va_fix)
 edit("frontend/../deps/libretro-common/rthreads/rthreads.c", lambda s: s.replace(
      "#ifdef RTHREADS_HAVE_CANCEL", "#if defined(RTHREADS_HAVE_CANCEL) && defined(PTHREAD_CANCEL_ENABLE)"))
 # designated initializer tidak ada di g++ lama
