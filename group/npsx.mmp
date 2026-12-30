@@ -13,6 +13,9 @@ START RESOURCE npsx.rss
 HEADER
 TARGETPATH \resource\apps
 END
+START RESOURCE npsx_loc.rss
+TARGETPATH \resource\apps
+END
 START RESOURCE npsx_reg.rss
 TARGETPATH \private\10003a3f\apps
 END
