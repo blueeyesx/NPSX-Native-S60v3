@@ -1,0 +1,53 @@
+name: Ekstrak core PCSX-ReARMed
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "core-src-full.zip"
+      - ".github/workflows/ekstrak-core.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  ekstrak:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ekstrak zip
+        run: |
+          set -euo pipefail
+          test -f core-src-full.zip || { echo "::error::core-src-full.zip tidak ada di root repo"; exit 1; }
+          T="$(mktemp -d)"
+          unzip -q core-src-full.zip -d "$T/a"
+          SRC="$T/a"
+          # arsip ini berisi zip lagi (core-src.zip)
+          if [ -f "$T/a/core-src.zip" ]; then
+            unzip -q "$T/a/core-src.zip" -d "$T/b"
+            SRC="$T/b"
+          fi
+          test -f "$SRC/vendor/pcsx_rearmed/frontend/libretro.c" || { echo "::error::source core tidak ditemukan"; exit 1; }
+          # folder .git bawaan akan membuat git menganggapnya submodule
+          find "$SRC" -name .git -prune -exec rm -rf {} +
+          rm -rf vendor/pcsx_rearmed patches
+          mkdir -p vendor
+          cp -a "$SRC/vendor/pcsx_rearmed" vendor/
+          cp -a "$SRC/patches" .
+          cp "$SRC/commit-core.txt" .
+
+      - name: Commit ke repo
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # -f: supaya .gitignore tidak membuang sebagian file core
+          git add -f vendor/pcsx_rearmed patches commit-core.txt
+          if git diff --cached --quiet; then
+            echo "Tidak ada perubahan."
+          else
+            git commit -m "Tambah source core PCSX-ReARMed"
+            git push
+          fi
+          echo "Jumlah file core: $(git ls-files vendor/pcsx_rearmed | wc -l)"
