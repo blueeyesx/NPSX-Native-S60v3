@@ -137,12 +137,6 @@ public:
                 break;
             case EKeyBackspace: case EKeyEscape:    // Clear / Backspace
                 Quit(); break;
-            case EKeyDevice0:   // softkey kiri: hanya landscape
-                if (Size().iWidth > Size().iHeight) Quit();
-                break;
-            case EKeyDevice1:   // softkey kanan: hanya potret
-                if (Size().iWidth <= Size().iHeight) Quit();
-                break;
             case '*':   // Auto -> Potret -> Landscape
                 {
                 iOrient = (iOrient + 1) % 3;
@@ -438,7 +432,12 @@ public:
         CAknAppUi::HandleResourceChangeL(aType);
         if (aType == KEikDynamicLayoutVariantSwitch && iFlow) iFlow->SetRect(Screen());
         }
-    void HandleCommandL(TInt aCommand) { if (aCommand == EEikCmdExit || aCommand == EAknSoftkeyExit) Exit(); }
+    void HandleCommandL(TInt aCommand) { TRect r = Screen();
+        TBool wide = r.Width() > r.Height();
+        if (aCommand == EEikCmdExit || aCommand == EAknSoftkeyExit ||
+            (aCommand == 0x6001 && wide) ||    // softkey kiri: landscape
+            (aCommand == 0x6002 && !wide))     // softkey kanan: potret
+            Exit(); }
 private:
     static TRect Screen()
         {
