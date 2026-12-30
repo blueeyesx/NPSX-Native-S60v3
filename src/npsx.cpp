@@ -87,9 +87,11 @@ public:
         CWsScreenDevice* d = iCoeEnv->ScreenDevice();
         TFontSpec f1(_L("Nokia Sans S60"), 19);
         User::LeaveIfError(d->GetNearestFontToDesignHeightInPixels(iSmall, f1));
-        TFontSpec f2(_L("Nokia Sans S60"), 27);
+        TFontSpec f2(_L("Nokia Sans S60"), 19);
         f2.iFontStyle.SetStrokeWeight(EStrokeWeightBold);
-        User::LeaveIfError(d->GetNearestFontToDesignHeightInPixels(iBig, f2));
+        User::LeaveIfError(d->GetNearestFontInPixels(iBig, f2));
+        TFontSpec f3(_L("Nokia Sans S60"), 13);
+        User::LeaveIfError(d->GetNearestFontInPixels(iTiny, f3));
         SetRect(aRect);
         ActivateL();
         }
@@ -99,6 +101,7 @@ public:
         iGames.ResetAndDestroy();
         if (iSmall) iCoeEnv->ScreenDevice()->ReleaseFont(iSmall);
         if (iBig) iCoeEnv->ScreenDevice()->ReleaseFont(iBig);
+        if (iTiny) iCoeEnv->ScreenDevice()->ReleaseFont(iTiny);
         }
     void ScanL()
         {
@@ -131,7 +134,13 @@ public:
                     note->ExecuteLD(_L("Layar game belum diporting"));
                     }
                 break;
-            case EKeyBackspace: case EKeyEscape: case EKeyDevice1:
+            case EKeyBackspace: case EKeyEscape:   // Clear / Backspace
+                User::Exit(0); break;
+            case EKeyDevice0:   // softkey kiri: keluar saat landscape
+                if (Size().iWidth <= Size().iHeight) return EKeyWasNotConsumed;
+                User::Exit(0); break;
+            case EKeyDevice1:   // softkey kanan: keluar saat potret
+                if (Size().iWidth > Size().iHeight) return EKeyWasNotConsumed;
                 User::Exit(0); break;
             case '*':   // Auto -> Potret -> Landscape
                 {
@@ -298,7 +307,7 @@ private:
                 TReal t = l2 > 0 ? Max(0.0, Min(1.0, (qx * vx + qy * vy) / l2)) : 0.0;
                 TReal dx = qx - t * vx, dy = qy - t * vy, len;
                 Math::Sqrt(len, dx * dx + dy * dy);
-                TReal cv = Min(1.0, 1.75 - len);   // tebal 2,5 px
+                TReal cv = Min(1.0, 2.0 - len);   // tebal 3 px
                 if (cv > 0) dst[y * stride + x] = Mix(dst[y * stride + x], 0xffffff, TInt(cv * 256));
                 }
         iBack->UnlockHeap();
@@ -312,7 +321,7 @@ private:
         iGc->UseFont(aFont);
         iGc->SetPenColor(aColor);
         iGc->DrawText(t, TRect(16, aTop, 16 + w, aTop + aHeight),
-                      (aHeight + aFont->AscentInPixels()) / 2, CGraphicsContext::ECenter);
+                      (aHeight - aFont->HeightInPixels()) / 2 + aFont->AscentInPixels(), CGraphicsContext::ECenter);
         iGc->DiscardFont();
         }
     void Render()
@@ -324,11 +333,11 @@ private:
         iGc->Clear();
 
         // Tombol keluar di pojok kanan bawah
-        TRect er(TPoint(W - 56, H - 48), TSize(48, 40));
-        RoundBox(er, 9, 0xffffff, 28, 0xffffff, 110);
+        TRect er(TPoint(W - 40, H - 35), TSize(32, 27));
+        RoundBox(er, 10, 0xffffff, 28, 0xffffff, 110);
 
         // Ikon "kembali" melengkung ala NGBA
-        TReal mx = er.Center().iX + 4, ccx = er.Center().iX, k = 8;
+        TReal mx = er.Center().iX + 3, ccx = er.Center().iX, k = 6;
         TReal tx = ccx - k * 1.15, top = er.Center().iY - k * 0.35, r = k * 0.65, my = top + r;
         Line(tx, top, tx + r, top - r);
         Line(tx, top, tx + r, top + r);
@@ -346,26 +355,25 @@ private:
 
         if (!n)
             {
-            Text(iSmall, _L("Tidak ada game."), H / 2 - 24, 24, KRgbWhite);
-            Text(iSmall, _L("Taruh game di E:\\PS1\\"), H / 2, 24, KRgbWhite);
+            Text(iTiny, _L("Tidak ada game."), H / 2 - 12, 12, KRgbWhite);
+            Text(iTiny, _L("Taruh game di E:\\PS1\\"), H / 2 + 6, 12, KRgbWhite);
             }
         else
             {
             TInt idx = Max(0, Min(TInt(iTarget + 0.5), n - 1));
             TInt mid = Max(0, Min(TInt(iPos + 0.5), n - 1));
-            Text(iSmall, _L("NPSX"), wide ? 4 : 12, wide ? 20 : 24, TRgb(220, 220, 220));
-            Text(iBig, iGames[idx]->iTitle, wide ? 23 : 38, wide ? 32 : 36, KRgbWhite);
+            Text(wide ? iTiny : iSmall, _L("NPSX"), 6, 12, TRgb(220, 220, 220));
+            Text(iBig, iGames[idx]->iTitle, 19, 18, KRgbWhite);
             TInt cs = Min(H * 67 / 100, W / 2);
-            TInt cx = W / 2, cy = wide ? 58 + cs / 2 : H * 52 / 100;   // landscape: di antara judul dan slider
+            TInt cx = W / 2, cy = wide ? Max(H * 54 / 100, 40 + cs / 2) : H * 52 / 100;   // landscape = NGBA
             // urutan gambar: kiri jauh, kanan jauh, lalu tengah
             for (TInt i = Max(0, mid - 3); i < mid; i++) Cover(i, cs, cx, cy);
             for (TInt j = Min(n - 1, mid + 3); j >= mid; j--) Cover(j, cs, cx, cy);
             }
 
         TReal ratio = n > 1 ? iPos / (n - 1) : 0.5;
-        TInt track = Min(160, W - 144);   // jangan menabrak tombol keluar saat potret
-        TRect pill(TPoint((W - track) / 2 + TInt((track - 52) * ratio), H - 16), TSize(52, 9));
-        RoundBox(pill, 4.5, 0x6e87a0, 140, 0x8fa0b0, 200);
+        TRect pill(TPoint((W - 80) / 2 + TInt(54 * ratio), H - 8), TSize(26, 5));
+        RoundBox(pill, 2.5, 0x6e87a0, 140, 0xb4c8dc, 140);
         DrawNow();
         }
     void Cover(TInt i, TInt cs, TInt cx, TInt cy)
@@ -389,7 +397,7 @@ private:
         if (iBack) SystemGc().BitBlt(TPoint(0, 0), iBack);
         }
     CFbsBitmap* iBack; CFbsBitmapDevice* iDev; CFbsBitGc* iGc;
-    CFont* iSmall; CFont* iBig; CPeriodic* iTick;
+    CFont* iSmall; CFont* iBig; CFont* iTiny; CPeriodic* iTick;
     RPointerArray<TGame> iGames;
     TReal iPos, iTarget; TInt iOrient;
     };
