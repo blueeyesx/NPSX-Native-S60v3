@@ -1,5 +1,8 @@
 /* Header yang di-force-include ke semua kompilasi C/C++.
    File assembler (.S) juga memakai CFLAGS, jadi bagian C harus dilewati di sana. */
+#ifndef __SIZEOF_POINTER__
+#define __SIZEOF_POINTER__ 4
+#endif
 #ifndef __ASSEMBLER__
 #include <gcce/gcce.h>
 /* GCC 3.4.3 tidak punya makro ini; tanpa ini core mengira CPU big-endian */
