@@ -23,6 +23,7 @@ sed -i "s/-Ofast/-O3 -ffast-math/g" vendor/pcsx_rearmed/Makefile vendor/pcsx_rea
 # salinan gcce.h di compat membuat "../symcpp.h" mengarah ke pengganti kita
 mkdir -p patches/compat/gcce
 cp "${EPOCROOT%/}/epoc32/include/gcce/gcce.h" patches/compat/gcce/gcce.h
+python3 patches/compat/gcc3_fix.py
 cd vendor/pcsx_rearmed
 make -k -j4 -f Makefile.libretro platform=symbian \
   SYMBIAN_SDK="${EPOCROOT%/}" NPSX_COMPAT="$GITHUB_WORKSPACE/patches/compat" \
