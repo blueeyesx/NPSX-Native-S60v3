@@ -1,13 +1,16 @@
 TARGET       npsx.exe
 TARGETTYPE   exe
 UID          0x100039CE 0xE6A7C921
-EPOCSTACKSIZE 0x5000
-EPOCHEAPSIZE  0x100000 0x2000000
+EPOCSTACKSIZE 0x14000
+EPOCHEAPSIZE  0x200000 0x6000000
 USERINCLUDE   ../src
-SYSTEMINCLUDE \epoc32\include
+SYSTEMINCLUDE \epoc32\include \epoc32\include\stdapis
+USERINCLUDE ../vendor/pcsx_rearmed/deps/libretro-common/include
+STATICLIBRARY pcsx_rearmed_libretro_symbian.lib
+LIBRARY libc.lib libm.lib hal.lib
 LANG SC
 SOURCEPATH ../src
-SOURCE npsx.cpp
+SOURCE npsx.cpp symbian_jit.cpp unwind_stubs.cpp
 SOURCEPATH ../data
 START RESOURCE npsx.rss
 HEADER
