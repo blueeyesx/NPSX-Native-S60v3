@@ -2,6 +2,7 @@
 // Tata letak dan warna disalin dari coverflow.cpp.
 #include <eikstart.h>
 #include <eikenv.h>
+#include <avkon.hrh>
 #include <aknapp.h>
 #include <akndoc.h>
 #include <aknappui.h>
@@ -135,13 +136,13 @@ public:
                     }
                 break;
             case EKeyBackspace: case EKeyEscape:   // Clear / Backspace
-                User::Exit(0); break;
+                Quit(); break;
             case EKeyDevice0:   // softkey kiri: keluar saat landscape
                 if (Size().iWidth <= Size().iHeight) return EKeyWasNotConsumed;
-                User::Exit(0); break;
+                Quit(); break;
             case EKeyDevice1:   // softkey kanan: keluar saat potret
                 if (Size().iWidth > Size().iHeight) return EKeyWasNotConsumed;
-                User::Exit(0); break;
+                Quit(); break;
             case '*':   // Auto -> Potret -> Landscape
                 {
                 iOrient = (iOrient + 1) % 3;
@@ -156,6 +157,11 @@ public:
         return EKeyWasConsumed;
         }
 private:
+    void Quit()
+        {
+        iTick->Cancel();
+        static_cast<CAknAppUi*>(CEikonEnv::Static()->EikAppUi())->RunAppShutter();
+        }
     void ScanDirL(RFs& aFs, const TDesC& aDir)
         {
         CDir* list = NULL;
@@ -234,14 +240,19 @@ private:
     void Go(TReal aTo)
         {
         iTarget = Max(0.0, Min(aTo, TReal(iGames.Count() - 1)));
+        if (!iTick->IsActive()) iLast = User::NTickCount();
         if (!iTick->IsActive()) iTick->Start(33000, 33000, TCallBack(Tick, this));
         }
     static TInt Tick(TAny* aSelf)
         {
         CFlow& s = *static_cast<CFlow*>(aSelf);
-        TReal d = s.iTarget - s.iPos;
-        if (Abs(d) < 0.01) { s.iPos = s.iTarget; s.iTick->Cancel(); }
-        else s.iPos += d * 0.3;
+        // kalau satu frame lambat digambar, langkahnya dikejar agar kecepatan geser tetap
+        TUint32 now = User::NTickCount();
+        TInt frames = Max(1, Min(6, TInt((now - s.iLast) / 33)));
+        s.iLast = now;
+        TReal d = 0;
+        while (frames--) { d = s.iTarget - s.iPos; s.iPos += d * 0.3; }
+        if (Abs(s.iTarget - s.iPos) < 0.01) { s.iPos = s.iTarget; s.iTick->Cancel(); }
         s.Render();
         return 1;
         }
@@ -252,18 +263,25 @@ private:
         TInt stride = CFbsBitmap::ScanLineLength(s.iWidth, EColor16MU) / 4;
         TInt w = aR.Width(), h = aR.Height();
         if (w <= 0 || h <= 0) return;
+        TInt x0 = Max(0, aR.iTl.iX), x1 = Min(s.iWidth, aR.iBr.iX);
+        TInt y0 = Max(0, aR.iTl.iY), y1 = Min(s.iHeight, aR.iBr.iY);
+        TInt du = (KArt << 16) / w, dv = (KArt << 16) / h;   // fixed point 16.16
         iBack->LockHeap();
         TUint32* dst = iBack->DataAddress();
-        for (TInt y = Max(0, aR.iTl.iY); y < Min(s.iHeight, aR.iBr.iY); y++)
+        for (TInt y = y0; y < y1; y++)
             {
-            TInt v = (y - aR.iTl.iY) * KArt / h;
+            TInt v = ((y - aR.iTl.iY) * dv) >> 16;
             if (aMirror) v = KArt - 1 - v * 18 / 100;
-            for (TInt x = Max(0, aR.iTl.iX); x < Min(s.iWidth, aR.iBr.iX); x++)
-                {
-                TUint32 c = aArt ? aArt[v * KArt + (x - aR.iTl.iX) * KArt / w] : aColor;
-                TUint32& p = dst[y * stride + x];
-                p = Mix(p, c, aAlpha);
-                }
+            const TUint32* src = aArt ? aArt + v * KArt : NULL;
+            TUint32* p = dst + y * stride + x0;
+            TInt u = (x0 - aR.iTl.iX) * du;
+            TInt count = x1 - x0;
+            if (!src)
+                for (; count > 0; count--, p++) *p = Mix(*p, aColor, aAlpha);
+            else if (aAlpha >= 256)   // cover tengah: salin langsung
+                for (; count > 0; count--, p++, u += du) *p = src[u >> 16];
+            else
+                for (; count > 0; count--, p++, u += du) *p = Mix(*p, src[u >> 16], aAlpha);
             }
         iBack->UnlockHeap();
         }
@@ -362,8 +380,8 @@ private:
             {
             TInt idx = Max(0, Min(TInt(iTarget + 0.5), n - 1));
             TInt mid = Max(0, Min(TInt(iPos + 0.5), n - 1));
-            Text(wide ? iTiny : iSmall, _L("NPSX"), 6, 12, TRgb(220, 220, 220));
-            Text(iBig, iGames[idx]->iTitle, 19, 18, KRgbWhite);
+            Text(wide ? iTiny : iSmall, _L("NPSX"), wide ? 4 : 12, wide ? 20 : 24, TRgb(220, 220, 220));
+            Text(iBig, iGames[idx]->iTitle, wide ? 23 : 38, wide ? 32 : 36, KRgbWhite);
             TInt cs = Min(H * 67 / 100, W / 2);
             TInt cx = W / 2, cy = wide ? Max(H * 54 / 100, 40 + cs / 2) : H * 52 / 100;   // landscape = NGBA
             // urutan gambar: kiri jauh, kanan jauh, lalu tengah
@@ -399,7 +417,7 @@ private:
     CFbsBitmap* iBack; CFbsBitmapDevice* iDev; CFbsBitGc* iGc;
     CFont* iSmall; CFont* iBig; CFont* iTiny; CPeriodic* iTick;
     RPointerArray<TGame> iGames;
-    TReal iPos, iTarget; TInt iOrient;
+    TReal iPos, iTarget; TInt iOrient; TUint32 iLast;
     };
 
 class CNpsxUi : public CAknAppUi
@@ -420,7 +438,7 @@ public:
         CAknAppUi::HandleResourceChangeL(aType);
         if (aType == KEikDynamicLayoutVariantSwitch && iFlow) iFlow->SetRect(Screen());
         }
-    void HandleCommandL(TInt aCommand) { if (aCommand == EEikCmdExit) Exit(); }
+    void HandleCommandL(TInt aCommand) { if (aCommand == EEikCmdExit || aCommand == EAknSoftkeyExit) Exit(); }
 private:
     static TRect Screen()
         {
