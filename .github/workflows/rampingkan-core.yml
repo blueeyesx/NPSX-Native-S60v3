@@ -1,0 +1,58 @@
+name: Rampingkan core
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  rampingkan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Hapus file core yang tidak dipakai
+        run: |
+          set -euo pipefail
+          test -d vendor/pcsx_rearmed || { echo "::error::jalankan ekstrak core dulu"; exit 1; }
+          python3 - <<'PY'
+          import os,re
+          R='vendor/pcsx_rearmed'
+          KEEP=('libpcsxcore','plugins','frontend','include')
+          files=[os.path.relpath(os.path.join(d,f),R) for d,_,fs in os.walk(R) for f in fs]
+          keep={f for f in files if f.split('/')[0] in KEEP or '/' not in f and (f.startswith('Makefile') or f in('COPYING','AUTHORS','configure'))}
+          # objek di deps/ yang disebut Makefile
+          text=''.join(open(os.path.join(R,m),errors='ignore').read() for m in ('Makefile','Makefile.libretro'))
+          var=dict(re.findall(r'^(\w+)\s*[:?]?=\s*(\S+)\s*$',text,re.M))
+          for _ in range(4): text=re.sub(r'\$\((\w+)\)',lambda m:var.get(m[1],m[0]),text)
+          for o in re.findall(r'(deps/[\w./-]+?)\.o\b',text):
+              keep|={o+e for e in('.c','.S','.cpp') if o+e in files}
+          # ikuti semua #include
+          todo=list(keep)
+          while todo:
+              f=todo.pop()
+              if not f.endswith(('.c','.h','.S','.cpp','.inc')): continue
+              for inc in re.findall(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]',open(os.path.join(R,f),errors='ignore').read(),re.M):
+                  tail=os.path.normpath(inc).lstrip('./')
+                  for g in files:
+                      if g not in keep and (g==tail or g.endswith('/'+tail) or g==os.path.normpath(os.path.join(os.path.dirname(f),inc))):
+                          keep.add(g); todo.append(g)
+          keep|={f for f in files if os.path.basename(f).upper().startswith(('LICENSE','COPYING'))}
+          for f in set(files)-keep: os.remove(os.path.join(R,f))
+          for d,_,_ in os.walk(R,topdown=False):
+              if not os.listdir(d): os.rmdir(d)
+          print(f'Disimpan {len(keep)} file, dihapus {len(files)-len(keep)} file')
+          PY
+          rm -f core-src-full.zip
+          du -sh vendor/pcsx_rearmed
+
+      - name: Commit ke repo
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A vendor core-src-full.zip 2>/dev/null || git add -A vendor
+          git diff --cached --quiet && exit 0
+          git commit -m "Rampingkan source core"
+          git push
