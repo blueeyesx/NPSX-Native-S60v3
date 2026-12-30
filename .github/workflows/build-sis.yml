@@ -166,8 +166,10 @@ jobs:
             mkdir -p "$d/sys/bin" "$d/resource/apps" "$d/private/10003a3f/import/apps"
             cp "$EPOCROOT/epoc32/release/gcce/urel/npsx.exe" "$d/sys/bin/npsx.exe"
             cp "$EPOCROOT/epoc32/data/z/resource/apps/npsx.rsc" "$d/resource/apps/npsx.rsc"
+            cp "$EPOCROOT/epoc32/data/z/resource/apps/npsx_loc.rsc" "$d/resource/apps/npsx_loc.rsc"
+            cp "$GITHUB_WORKSPACE/data/npsx.mif" "$d/resource/apps/npsx.mif"
             cp "$EPOCROOT/epoc32/data/z/private/10003a3f/apps/npsx_reg.rsc" "$d/private/10003a3f/import/apps/npsx_reg.rsc"
-            for f in sys/bin/npsx.exe resource/apps/npsx.rsc private/10003a3f/import/apps/npsx_reg.rsc; do
+            for f in sys/bin/npsx.exe resource/apps/npsx.rsc resource/apps/npsx_loc.rsc resource/apps/npsx.mif private/10003a3f/import/apps/npsx_reg.rsc; do
               test -s "$d/$f" || { echo "::error::keluaran kosong: $f"; exit 1; }
             done
             # UID3 di header EXE harus sama dengan UID paket
