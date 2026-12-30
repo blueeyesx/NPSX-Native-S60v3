@@ -143,6 +143,15 @@ public:
         {
         if (aType != EEventKey || !iReady) return EKeyWasNotConsumed;
         TInt n = iGames.Count();
+        if (aKey.iScanCode == EStdKeyDevice0 || aKey.iScanCode == EStdKeyDevice1)
+            {
+            // diputar ke landscape (N95): kiri. Potret & landscape bawaan (E72): kanan.
+            TBool left = Size().iWidth > Size().iHeight &&
+                AknLayoutUtils::CbaLocation() != AknLayoutUtils::EAknCbaLocationBottom;
+            if (iFlip) left = !left;
+            if (aKey.iScanCode == (left ? EStdKeyDevice0 : EStdKeyDevice1)) Quit();
+            return EKeyWasConsumed;
+            }
         switch (aKey.iCode)
             {
             case EKeyLeftArrow:  Go(iTarget + (iFlip ? 1 : -1)); break;
@@ -445,7 +454,7 @@ private:
             TInt mid = Max(0, Min(TInt(iPos + 0.5), n - 1));
             Text(wide ? iTiny : iSmall, _L("NPSX"), wide ? 0 : 12, wide ? 16 : 24, TRgb(220, 220, 220));
             Text(iBig, iGames[idx]->iTitle, wide ? 14 : 38, wide ? 32 : 36, KRgbWhite);
-            TInt cs = wide ? Min(H * 67 / 100, W / 2) : W * 65 / 100;   // potret lebih besar
+            TInt cs = wide ? Min(H * 67 / 100, W / 2) : KArt;   // potret 160 px = ukuran tersimpan, tajam
             TInt cx = W / 2, cy = wide ? Max(H * 54 / 100, 40 + cs / 2) : H * 52 / 100;   // landscape = NGBA
             // urutan gambar: kiri jauh, kanan jauh, lalu tengah
             for (TInt i = Max(0, mid - 3); i < mid; i++) Cover(i, cs, cx, cy);
@@ -462,7 +471,8 @@ private:
         TReal off = i - iPos, a = Abs(off);
         TReal op = 1.0 - 0.36 * a;
         if (op <= 0.01) return;
-        TInt w = TInt(cs * (0.34 + 0.66 / (1.0 + 0.65 * a)));
+        TInt w = TInt(cs * (0.34 + 0.66 / (1.0 + 0.65 * a)) +
+                      (Size().iWidth > Size().iHeight ? 0.0 : 0.5));   // potret: jangan jadi 159
         TInt dx = TInt(cs * 0.41 * a / (1.0 + 0.16 * a));
         TInt x = cx + (off < 0 ? -dx : dx);
         TRect r(TPoint(x - w / 2, cy - w / 2), TSize(w, w));
@@ -501,22 +511,7 @@ public:
         CAknAppUi::HandleResourceChangeL(aType);
         if (aType == KEikDynamicLayoutVariantSwitch && iFlow) iFlow->SetRect(Screen());
         }
-    void HandleCommandL(TInt aCommand) { if (aCommand != EEikCmdExit && iFlow && !iFlow->iReady) return;
-        // Bar softkey di samping = layar sedang diputar (N95/N82 landscape).
-        // Di bawah = posisi bawaan (potret, atau E72 yang memang landscape).
-        // Potret ditentukan dari ukuran layar, jadi softkey kiri pasti diabaikan.
-        TRect r = Screen();
-        TBool wide = r.Width() > r.Height() &&
-            AknLayoutUtils::CbaLocation() != AknLayoutUtils::EAknCbaLocationBottom;
-        if (iFlow && iFlow->iFlip)
-            {
-            if (aCommand == EAknSoftkeyOptions) aCommand = EAknSoftkeyBack;
-            else if (aCommand == EAknSoftkeyBack) aCommand = EAknSoftkeyOptions;
-            }
-        if (aCommand == EEikCmdExit ||
-            (aCommand == EAknSoftkeyOptions && wide) ||    // softkey kiri: landscape
-            ((aCommand == EAknSoftkeyBack || aCommand == EAknSoftkeyExit) && !wide))   // kanan
-            Exit(); }
+    void HandleCommandL(TInt aCommand) { if (aCommand == EEikCmdExit) Exit(); }
 private:
     static TRect Screen()
         {
