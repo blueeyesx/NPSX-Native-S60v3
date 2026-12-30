@@ -374,8 +374,8 @@ private:
             {
             TInt idx = Max(0, Min(TInt(iTarget + 0.5), n - 1));
             TInt mid = Max(0, Min(TInt(iPos + 0.5), n - 1));
-            Text(wide ? iTiny : iSmall, _L("NPSX"), wide ? 4 : 12, wide ? 20 : 24, TRgb(220, 220, 220));
-            Text(iBig, iGames[idx]->iTitle, wide ? 23 : 38, wide ? 32 : 36, KRgbWhite);
+            Text(wide ? iTiny : iSmall, _L("NPSX"), wide ? 0 : 12, wide ? 16 : 24, TRgb(220, 220, 220));
+            Text(iBig, iGames[idx]->iTitle, wide ? 14 : 38, wide ? 32 : 36, KRgbWhite);
             TInt cs = Min(H * 67 / 100, W / 2);
             TInt cx = W / 2, cy = wide ? Max(H * 54 / 100, 40 + cs / 2) : H * 52 / 100;   // landscape = NGBA
             // urutan gambar: kiri jauh, kanan jauh, lalu tengah
