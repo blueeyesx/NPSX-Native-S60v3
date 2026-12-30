@@ -17,7 +17,7 @@
 #include <imageconversion.h>
 
 const TUid KUidNpsx = { 0xE6A7C921 };
-const TInt KArt = 128;
+const TInt KArt = 160;   // ukuran cover tersimpan (mendekati ukuran tampil)
 
 struct TGame { TFileName iPath; TBuf<80> iTitle; TUint32 iArt[KArt * KArt]; };
 
@@ -56,8 +56,22 @@ static void Resample(CFbsBitmap& aBmp, TUint32* aOut)
     aBmp.LockHeap();
     const TUint32* src = aBmp.DataAddress();
     for (TInt y = 0; y < KArt; y++)
+        {
+        TInt y0 = y * s.iHeight / KArt, y1 = Max(y0 + 1, (y + 1) * s.iHeight / KArt);
         for (TInt x = 0; x < KArt; x++)
-            aOut[y * KArt + x] = src[(y * s.iHeight / KArt) * stride + x * s.iWidth / KArt];
+            {
+            TInt x0 = x * s.iWidth / KArt, x1 = Max(x0 + 1, (x + 1) * s.iWidth / KArt);
+            TUint32 r = 0, g = 0, b = 0;
+            for (TInt j = y0; j < y1; j++)
+                for (TInt i = x0; i < x1; i++)
+                    {
+                    TUint32 c = src[j * stride + i];
+                    r += (c >> 16) & 0xff; g += (c >> 8) & 0xff; b += c & 0xff;
+                    }
+            TInt num = (y1 - y0) * (x1 - x0);
+            aOut[y * KArt + x] = ((r / num) << 16) | ((g / num) << 8) | (b / num);
+            }
+        }
     aBmp.UnlockHeap();
     }
 
@@ -67,7 +81,7 @@ static void LoadCoverL(RFs& aFs, const TDesC& aFile, TUint32* aOut)
     CleanupStack::PushL(dec);
     TSize s = dec->FrameInfo(0).iOverallSizeInPixels;
     TInt n = 0;
-    while (n < 3 && (s.iWidth >> (n + 1)) >= KArt && (s.iHeight >> (n + 1)) >= KArt) n++;
+    while (n < 3 && (s.iWidth >> (n + 1)) >= KArt * 2 && (s.iHeight >> (n + 1)) >= KArt * 2) n++;
     TSize t((s.iWidth + (1 << n) - 1) >> n, (s.iHeight + (1 << n) - 1) >> n);
     CFbsBitmap* bmp = NewBitmapLC(t);
     CWaiter* w = new (ELeave) CWaiter;
@@ -201,9 +215,10 @@ private:
             }
         CleanupStack::PopAndDestroy(list);
         }
+    enum { KText = 128 };
     void PlaceholderL(TGame& aGame)
         {
-        CFbsBitmap* b = NewBitmapLC(TSize(KArt, KArt));
+        CFbsBitmap* b = NewBitmapLC(TSize(KText, KText));
         CFbsBitmapDevice* d = CFbsBitmapDevice::NewL(b);
         CleanupStack::PushL(d);
         CFbsBitGc* gc = NULL;
@@ -218,7 +233,7 @@ private:
         TInt n = 0;
         while (rest.Length() && n < 5)
             {
-            TInt fit = Max(1, iSmall->TextCount(rest, KArt - 8));
+            TInt fit = Max(1, iSmall->TextCount(rest, KText - 8));
             if (fit < rest.Length())
                 {
                 TInt sp = rest.Left(fit + 1).LocateReverse(' ');
@@ -230,8 +245,8 @@ private:
             }
         for (TInt i = 0; i < n; i++)
             {
-            TInt y = (KArt - n * 22) / 2 + i * 22;
-            gc->DrawText(line[i], TRect(4, y, KArt - 4, y + 22), 17, CGraphicsContext::ECenter);
+            TInt y = (KText - n * 22) / 2 + i * 22;
+            gc->DrawText(line[i], TRect(4, y, KText - 4, y + 22), 17, CGraphicsContext::ECenter);
             }
         gc->DiscardFont();
         delete gc;
@@ -279,6 +294,21 @@ private:
             TInt count = x1 - x0;
             if (!src)
                 for (; count > 0; count--, p++) *p = Mix(*p, aColor, aAlpha);
+            else if (!iTick->IsActive())   // diam: halus (bilinear)
+                {
+                TInt vv = Max(0, (y - aR.iTl.iY) * dv + dv / 2 - 0x8000);
+                if (aMirror) vv = Max(0, ((KArt - 1) << 16) - vv * 18 / 100);
+                TInt v0 = vv >> 16, v1 = Min(KArt - 1, v0 + 1), fy = (vv >> 8) & 0xff;
+                TInt uu = u + du / 2 - 0x8000;
+                for (; count > 0; count--, p++, uu += du)
+                    {
+                    TInt c = Max(0, uu);
+                    TInt u0 = c >> 16, u1 = Min(KArt - 1, u0 + 1), fx = (c >> 8) & 0xff;
+                    TUint32 t = Mix(aArt[v0 * KArt + u0], aArt[v0 * KArt + u1], fx);
+                    TUint32 m = Mix(aArt[v1 * KArt + u0], aArt[v1 * KArt + u1], fx);
+                    *p = Mix(*p, Mix(t, m, fy), aAlpha);
+                    }
+                }
             else if (aAlpha >= 256)   // cover tengah: salin langsung
                 for (; count > 0; count--, p++, u += du) *p = src[u >> 16];
             else
