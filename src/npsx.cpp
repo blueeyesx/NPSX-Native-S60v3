@@ -435,8 +435,8 @@ public:
     void HandleCommandL(TInt aCommand) { TRect r = Screen();
         TBool wide = r.Width() > r.Height();
         if (aCommand == EEikCmdExit || aCommand == EAknSoftkeyExit ||
-            (aCommand == 0x6001 && wide) ||    // softkey kiri: landscape
-            (aCommand == 0x6002 && !wide))     // softkey kanan: potret
+            (aCommand == EAknSoftkeyOptions && wide) ||    // softkey kiri: landscape
+            (aCommand == EAknSoftkeyBack && !wide))     // softkey kanan: potret
             Exit(); }
 private:
     static TRect Screen()
