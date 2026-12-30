@@ -6,4 +6,6 @@
 [0x102032BE],0,0,0,{"S60ProductID"}
 "\epoc32\release\gcce\urel\npsx.exe"      -"!:\sys\bin\npsx.exe"
 "\epoc32\data\z\resource\apps\npsx.rsc"   -"!:\resource\apps\npsx.rsc"
+"\epoc32\data\z\resource\apps\npsx_loc.rsc" -"!:\resource\apps\npsx_loc.rsc"
+"..\data\npsx.mif" -"!:\resource\apps\npsx.mif"
 "\epoc32\data\z\private\10003a3f\apps\npsx_reg.rsc" -"!:\private\10003a3f\import\apps\npsx_reg.rsc"
