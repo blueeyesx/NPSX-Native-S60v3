@@ -432,8 +432,9 @@ public:
         CAknAppUi::HandleResourceChangeL(aType);
         if (aType == KEikDynamicLayoutVariantSwitch && iFlow) iFlow->SetRect(Screen());
         }
-    void HandleCommandL(TInt aCommand) { TRect r = Screen();
-        TBool wide = r.Width() > r.Height();
+    void HandleCommandL(TInt aCommand) { // Bar softkey di samping = layar sedang diputar (N95/N82 landscape).
+        // Di bawah = posisi bawaan (potret, atau E72 yang memang landscape).
+        TBool wide = AknLayoutUtils::CbaLocation() != AknLayoutUtils::EAknCbaLocationBottom;
         if (aCommand == EEikCmdExit || aCommand == EAknSoftkeyExit ||
             (aCommand == EAknSoftkeyOptions && wide) ||    // softkey kiri: landscape
             (aCommand == EAknSoftkeyBack && !wide))     // softkey kanan: potret
