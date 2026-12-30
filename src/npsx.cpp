@@ -81,6 +81,7 @@ static void LoadCoverL(RFs& aFs, const TDesC& aFile, TUint32* aOut)
 class CFlow : public CCoeControl
     {
 public:
+    TBool iReady;   // EFalse selama game & cover masih dimuat
     void ConstructL(const TRect& aRect)
         {
         CreateWindowL();
@@ -106,9 +107,12 @@ public:
         }
     void ScanL()
         {
+        Render();   // layar pembuka dulu
+        iCoeEnv->WsSession().Flush();
         RFs& fs = iCoeEnv->FsSession();
         _LIT(KE, "E:\\PS1\\"); _LIT(KF, "F:\\PS1\\"); _LIT(KC, "C:\\Data\\PS1\\");
         ScanDirL(fs, KE); ScanDirL(fs, KF); ScanDirL(fs, KC);
+        iReady = ETrue;
         Render();
         }
     void SizeChanged()
@@ -122,7 +126,7 @@ public:
         }
     TKeyResponse OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         {
-        if (aType != EEventKey) return EKeyWasNotConsumed;
+        if (aType != EEventKey || !iReady) return EKeyWasNotConsumed;
         TInt n = iGames.Count();
         switch (aKey.iCode)
             {
@@ -344,6 +348,13 @@ private:
         iGc->SetBrushColor(KRgbBlack);
         iGc->Clear();
 
+        if (!iReady)
+            {
+            Text(iBig, _L("NPSX"), H / 2 - 16, 32, KRgbWhite);
+            DrawNow();
+            return;
+            }
+
         // Tombol keluar di pojok kanan bawah
         TRect er(TPoint(W - 40, H - 35), TSize(32, 27));
         RoundBox(er, 10, 0xffffff, 28, 0xffffff, 110);
@@ -432,7 +443,8 @@ public:
         CAknAppUi::HandleResourceChangeL(aType);
         if (aType == KEikDynamicLayoutVariantSwitch && iFlow) iFlow->SetRect(Screen());
         }
-    void HandleCommandL(TInt aCommand) { // Bar softkey di samping = layar sedang diputar (N95/N82 landscape).
+    void HandleCommandL(TInt aCommand) { if (aCommand != EEikCmdExit && iFlow && !iFlow->iReady) return;
+        // Bar softkey di samping = layar sedang diputar (N95/N82 landscape).
         // Di bawah = posisi bawaan (potret, atau E72 yang memang landscape).
         TBool wide = AknLayoutUtils::CbaLocation() != AknLayoutUtils::EAknCbaLocationBottom;
         if (aCommand == EEikCmdExit || aCommand == EAknSoftkeyExit ||
