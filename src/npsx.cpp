@@ -258,6 +258,31 @@ private:
             }
         iBack->UnlockHeap();
         }
+    // Kotak sudut bulat anti-alias: isi + tepi 1,5 px (alpha 0..256)
+    void RoundBox(const TRect& aR, TReal aRad, TUint32 aFill, TInt aFillA, TUint32 aEdge, TInt aEdgeA)
+        {
+        TSize s = iBack->SizeInPixels();
+        TInt stride = CFbsBitmap::ScanLineLength(s.iWidth, EColor16MU) / 4;
+        TReal hw = aR.Width() / 2.0, hh = aR.Height() / 2.0;
+        iBack->LockHeap();
+        TUint32* dst = iBack->DataAddress();
+        for (TInt y = Max(0, aR.iTl.iY); y < Min(s.iHeight, aR.iBr.iY); y++)
+            for (TInt x = Max(0, aR.iTl.iX); x < Min(s.iWidth, aR.iBr.iX); x++)
+                {
+                TReal qx = Abs(x + 0.5 - aR.iTl.iX - hw) - (hw - aRad);
+                TReal qy = Abs(y + 0.5 - aR.iTl.iY - hh) - (hh - aRad);
+                TReal d = Max(qx, qy);
+                if (qx > 0 && qy > 0) Math::Sqrt(d, qx * qx + qy * qy);
+                d -= aRad;
+                TReal cov = Max(0.0, Min(1.0, 0.5 - d));
+                if (cov <= 0) continue;
+                TUint32& p = dst[y * stride + x];
+                p = Mix(p, aFill, TInt(cov * aFillA));
+                TReal edge = cov * Max(0.0, Min(1.0, d + 2.0));
+                p = Mix(p, aEdge, TInt(edge * aEdgeA));
+                }
+        iBack->UnlockHeap();
+        }
     // Garis halus tebal 3 px (putih), ujung bulat
     void Line(TReal x0, TReal y0, TReal x1, TReal y1)
         {
@@ -273,7 +298,7 @@ private:
                 TReal t = l2 > 0 ? Max(0.0, Min(1.0, (qx * vx + qy * vy) / l2)) : 0.0;
                 TReal dx = qx - t * vx, dy = qy - t * vy, len;
                 Math::Sqrt(len, dx * dx + dy * dy);
-                TReal cv = Min(1.0, 2.0 - len);
+                TReal cv = Min(1.0, 1.75 - len);   // tebal 2,5 px
                 if (cv > 0) dst[y * stride + x] = Mix(dst[y * stride + x], 0xffffff, TInt(cv * 256));
                 }
         iBack->UnlockHeap();
@@ -299,13 +324,11 @@ private:
         iGc->Clear();
 
         // Tombol keluar di pojok kanan bawah
-        TRect er(TPoint(W - 72, H - 62), TSize(64, 54));
-        Blit(er, NULL, 0xffffff, 28, EFalse);
-        iGc->SetBrushStyle(CGraphicsContext::ENullBrush);
-        iGc->SetPenColor(TRgb(110, 110, 110));
-        iGc->DrawRoundRect(er, TSize(10, 10));
+        TRect er(TPoint(W - 56, H - 48), TSize(48, 40));
+        RoundBox(er, 9, 0xffffff, 28, 0xffffff, 110);
+
         // Ikon "kembali" melengkung ala NGBA
-        TReal mx = er.Center().iX + 5.5, ccx = er.Center().iX, k = 11;
+        TReal mx = er.Center().iX + 4, ccx = er.Center().iX, k = 8;
         TReal tx = ccx - k * 1.15, top = er.Center().iY - k * 0.35, r = k * 0.65, my = top + r;
         Line(tx, top, tx + r, top - r);
         Line(tx, top, tx + r, top + r);
@@ -342,9 +365,7 @@ private:
         TReal ratio = n > 1 ? iPos / (n - 1) : 0.5;
         TInt track = Min(160, W - 144);   // jangan menabrak tombol keluar saat potret
         TRect pill(TPoint((W - track) / 2 + TInt((track - 52) * ratio), H - 16), TSize(52, 9));
-        Blit(pill, NULL, 0x6e87a0, 140, EFalse);
-        iGc->SetPenColor(TRgb(99, 110, 121));
-        iGc->DrawRoundRect(pill, TSize(4, 4));
+        RoundBox(pill, 4.5, 0x6e87a0, 140, 0x8fa0b0, 200);
         DrawNow();
         }
     void Cover(TInt i, TInt cs, TInt cx, TInt cy)
