@@ -81,6 +81,7 @@ static void LoadCoverL(RFs& aFs, const TDesC& aFile, TUint32* aOut)
 class CFlow : public CCoeControl
     {
 public:
+    TBool iFlip;    // tampilan diputar 180 derajat
     TBool iReady;   // EFalse selama game & cover masih dimuat
     void ConstructL(const TRect& aRect)
         {
@@ -130,8 +131,8 @@ public:
         TInt n = iGames.Count();
         switch (aKey.iCode)
             {
-            case EKeyLeftArrow:  Go(iTarget - 1); break;
-            case EKeyRightArrow: Go(iTarget + 1); break;
+            case EKeyLeftArrow:  Go(iTarget + (iFlip ? 1 : -1)); break;
+            case EKeyRightArrow: Go(iTarget + (iFlip ? -1 : 1)); break;
             case EKeyDevice3: case EKeyEnter:
                 if (n)
                     {
@@ -141,13 +142,15 @@ public:
                 break;
             case EKeyBackspace: case EKeyEscape:    // Clear / Backspace
                 Quit(); break;
-            case '*':   // Auto -> Potret -> Landscape
+            case '*':   // Auto -> Potret -> Landscape -> Potret terbalik -> Landscape terbalik
                 {
-                iOrient = (iOrient + 1) % 3;
+                iOrient = (iOrient + 1) % 5;
+                iFlip = iOrient >= 3;
                 static_cast<CAknAppUi*>(CEikonEnv::Static()->EikAppUi())->SetOrientationL(
-                    iOrient == 1 ? CAknAppUiBase::EAppUiOrientationPortrait :
-                    iOrient == 2 ? CAknAppUiBase::EAppUiOrientationLandscape :
+                    (iOrient == 1 || iOrient == 3) ? CAknAppUiBase::EAppUiOrientationPortrait :
+                    (iOrient == 2 || iOrient == 4) ? CAknAppUiBase::EAppUiOrientationLandscape :
                                    CAknAppUiBase::EAppUiOrientationUnspecified);
+                Render();
                 break;
                 }
             default: return EKeyWasNotConsumed;
@@ -340,6 +343,31 @@ private:
                       (aHeight - aFont->HeightInPixels()) / 2 + aFont->AscentInPixels(), CGraphicsContext::ECenter);
         iGc->DiscardFont();
         }
+    // Putar buffer 180 derajat (urutan piksel dibalik) lalu tampilkan
+    void Show()
+        {
+        if (iFlip)
+            {
+            TSize sz = iBack->SizeInPixels();
+            TInt stride = CFbsBitmap::ScanLineLength(sz.iWidth, EColor16MU) / 4;
+            iBack->LockHeap();
+            TUint32* px = iBack->DataAddress();
+            for (TInt y = 0; y < (sz.iHeight + 1) / 2; y++)
+                {
+                TUint32* top = px + y * stride;
+                TUint32* bot = px + (sz.iHeight - 1 - y) * stride;
+                TInt count = (top == bot) ? sz.iWidth / 2 : sz.iWidth;
+                for (TInt x = 0; x < count; x++)
+                    {
+                    TUint32 t = top[x];
+                    top[x] = bot[sz.iWidth - 1 - x];
+                    bot[sz.iWidth - 1 - x] = t;
+                    }
+                }
+            iBack->UnlockHeap();
+            }
+        DrawNow();
+        }
     void Render()
         {
         if (!iBack || !iGc) return;
@@ -351,7 +379,7 @@ private:
         if (!iReady)
             {
             Text(iBig, _L("NPSX"), H / 2 - 16, 32, KRgbWhite);
-            DrawNow();
+            Show();
             return;
             }
 
@@ -397,7 +425,7 @@ private:
         TReal ratio = n > 1 ? iPos / (n - 1) : 0.5;
         TRect pill(TPoint((W - 80) / 2 + TInt(54 * ratio), H - 8), TSize(26, 5));
         RoundBox(pill, 2.5, 0x6e87a0, 140, 0xb4c8dc, 140);
-        DrawNow();
+        Show();
         }
     void Cover(TInt i, TInt cs, TInt cx, TInt cy)
         {
@@ -446,10 +474,18 @@ public:
     void HandleCommandL(TInt aCommand) { if (aCommand != EEikCmdExit && iFlow && !iFlow->iReady) return;
         // Bar softkey di samping = layar sedang diputar (N95/N82 landscape).
         // Di bawah = posisi bawaan (potret, atau E72 yang memang landscape).
-        TBool wide = AknLayoutUtils::CbaLocation() != AknLayoutUtils::EAknCbaLocationBottom;
-        if (aCommand == EEikCmdExit || aCommand == EAknSoftkeyExit ||
+        // Potret ditentukan dari ukuran layar, jadi softkey kiri pasti diabaikan.
+        TRect r = Screen();
+        TBool wide = r.Width() > r.Height() &&
+            AknLayoutUtils::CbaLocation() != AknLayoutUtils::EAknCbaLocationBottom;
+        if (iFlow && iFlow->iFlip)
+            {
+            if (aCommand == EAknSoftkeyOptions) aCommand = EAknSoftkeyBack;
+            else if (aCommand == EAknSoftkeyBack) aCommand = EAknSoftkeyOptions;
+            }
+        if (aCommand == EEikCmdExit ||
             (aCommand == EAknSoftkeyOptions && wide) ||    // softkey kiri: landscape
-            (aCommand == EAknSoftkeyBack && !wide))     // softkey kanan: potret
+            ((aCommand == EAknSoftkeyBack || aCommand == EAknSoftkeyExit) && !wide))   // kanan
             Exit(); }
 private:
     static TRect Screen()
