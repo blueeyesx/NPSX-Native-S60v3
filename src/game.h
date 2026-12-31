@@ -78,6 +78,7 @@ class CGame : public CCoeControl
 public:
     TBool ConstructL(const TRect& aRect, const TDesC& aPath, TBool aFlip, TCallBack aDone)
         {
+        Log(_L8("game: mulai")); iFrames = 0;
         iDoneCb = aDone; gFlip = aFlip; gPad = 0; gXrgb = EFalse;
         CreateWindowL(); SetRect(aRect);
         iBmp = new (ELeave) CFbsBitmap;
@@ -93,22 +94,33 @@ public:
         TFontSpec spec(_L("Nokia Sans S60"), 16);
         spec.iFontStyle.SetStrokeWeight(EStrokeWeightBold);
         User::LeaveIfError(iCoeEnv->ScreenDevice()->GetNearestFontInPixels(iFont, spec));
+        Log(_L8("game: layar siap"));
         TBuf8<KMaxFileName + 1> path;
         for (TInt i = 0; i < aPath.Length(); i++) path.Append(aPath[i]);   // nama ASCII
         retro_set_environment(EnvCb); retro_set_video_refresh(VideoCb);
         retro_set_audio_sample(AudioCb); retro_set_audio_sample_batch(AudioBatchCb);
         retro_set_input_poll(PollCb); retro_set_input_state(InputCb);
+        Log(_L8("game: retro_init"));
         retro_init(); iInit = ETrue;
-        iName.Copy(TParsePtrC(aPath).Name().Left(80));
+        Log(_L8("game: init ok"));
+        TInt slash = aPath.LocateReverse('\\');
+        TPtrC nm(aPath.Mid(slash + 1));
+        TInt dot = nm.LocateReverse('.');
+        if (dot > 0) nm.Set(nm.Left(dot));
+        iName.Copy(nm.Left(80));
+        Log(_L8("game: load_game"));
         retro_game_info gi = { (const char*)path.PtrZ(), NULL, 0, NULL };
         if (!retro_load_game(&gi)) return EFalse;   // tanpa leave
         iLoaded = ETrue;
+        Log(_L8("game: load ok"));
         retro_system_av_info av;
         retro_get_system_av_info(&av);
         iFrameUs = TInt(1000000.0 / (av.timing.fps > 1 ? av.timing.fps : 60.0));
         iDueUs = 0; iLastMs = User::NTickCount();
         npsx_audio_set_stretch(gStretch);
+        Log(_L8("game: audio"));
         npsx_audio_open(TInt(av.timing.sample_rate));
+        Log(_L8("game: audio ok"));
         ActivateL();
         iIdle = CIdle::NewL(CActive::EPriorityIdle);
         iIdle->Start(TCallBack(Step, this));
@@ -239,8 +251,8 @@ private:
         {
         TFileName p(_L("E:\\PS1\\saves\\"));
         p.Append(iName); p.AppendFormat(_L(".st%d"), iSlot);
-        TEntry e;
-        return iCoeEnv->FsSession().Entry(p, e) == KErrNone;
+        TUint att;
+        return iCoeEnv->FsSession().Att(p, att) == KErrNone;
         }
     void Label(TInt aId, TDes& aText) const
         {
@@ -358,7 +370,10 @@ private:
         if (g->iDueUs > 1000) User::After(g->iDueUs);
         g->iDueUs += g->iFrameUs;
         g->iBmp->LockHeap(); gOut = g->iBmp->DataAddress();
+        TBool trace = g->iFrames < 3;   // hanya 3 frame pertama
+        if (trace) Log(_L8("frame: run"));
         retro_run();
+        if (trace) { Log(_L8("frame: ok")); g->iFrames++; }
         g->iBmp->UnlockHeap();
         User::ResetInactivityTime();
         g->DrawNow();
@@ -371,5 +386,5 @@ private:
         }
     CFbsBitmap* iBmp; CIdle* iIdle; TCallBack iDoneCb; TBool iQuit, iInit, iLoaded, iMenu, iArmed; TInt iSel, iPage, iSlot, iFrameUs, iDueUs; TUint32 iLastMs;
     CFbsBitmap* iMenuBmp; CFbsBitmapDevice* iMenuDev; CFbsBitGc* iMenuGc; CFont* iFont;
-    TBuf<80> iName; TBuf<24> iNote;
+    TBuf<80> iName; TBuf<24> iNote; TInt iFrames;
     };
