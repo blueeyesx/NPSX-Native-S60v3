@@ -93,6 +93,9 @@ static void Resample(CFbsBitmap& aBmp, TUint32* aOut)
 
 static void LoadCoverL(RFs& aFs, const TDesC& aFile, TUint32* aOut)
     {
+    TEntry entry;
+    User::LeaveIfError(aFs.Entry(aFile, entry));
+    Log(_L8("cover: buka decoder"));
     CImageDecoder* dec = CImageDecoder::FileNewL(aFs, aFile);
     CleanupStack::PushL(dec);
     TSize s = dec->FrameInfo(0).iOverallSizeInPixels;
@@ -102,6 +105,7 @@ static void LoadCoverL(RFs& aFs, const TDesC& aFile, TUint32* aOut)
     CFbsBitmap* bmp = NewBitmapLC(t);
     CWaiter* w = new (ELeave) CWaiter;
     CleanupStack::PushL(w);
+    Log(_L8("cover: konversi"));
     dec->Convert(&w->iStatus, *bmp);
     User::LeaveIfError(w->Wait());
     Resample(*bmp, aOut);
@@ -256,6 +260,7 @@ private:
             g->iTitle = p.Name().Left(80);
             TBuf8<256> n8; n8.Copy(name.Left(256)); Log(n8);   // game yang sedang dimuat
             TBool ok = EFalse;
+            Log(_L8("cek cover"));
             const TText* const exts[] = { _S(".jpg"), _S(".png"), _S(".jpeg") };
             for (TInt k = 0; k < 3 && !ok; k++)
                 {
@@ -274,6 +279,7 @@ private:
     enum { KText = 128 };
     void PlaceholderL(TGame& aGame)
         {
+        Log(_L8("pengganti: bitmap"));
         CFbsBitmap* b = NewBitmapLC(TSize(KText, KText));
         CFbsBitmapDevice* d = CFbsBitmapDevice::NewL(b);
         CleanupStack::PushL(d);
@@ -282,6 +288,7 @@ private:
         gc->SetBrushStyle(CGraphicsContext::ESolidBrush);
         gc->SetBrushColor(TRgb(30, 60, 90));
         gc->Clear();
+        Log(_L8("pengganti: teks"));
         gc->UseFont(iSmall);
         gc->SetPenColor(KRgbWhite);
         TPtrC rest(aGame.iTitle);
