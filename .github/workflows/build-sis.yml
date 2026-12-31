@@ -151,7 +151,7 @@ jobs:
               test -n "$H" || { echo "::error::header Open C tidak ada di toolchain"; find -L "$TOOLCHAIN" -iname 'string.h' -o -iname '*openc*'; exit 1; }
               SRC=$(dirname "$(dirname "$(dirname "$(dirname "$H")")")")
               cp -a "$(dirname "$H")" "$EPOCROOT/epoc32/include/stdapis"
-              find -L "$SRC/epoc32/release" \( -iname 'libc.*' -o -iname 'libm.*' \) | while read -r lib; do
+              find -L "$SRC/epoc32/release" \( -iname 'libc.*' -o -iname 'libm.*' -o -iname 'libpthread.*' \) | while read -r lib; do
                 dst="${EPOCROOT%/}/${lib#$SRC/}"; mkdir -p "$(dirname "$dst")"; cp -n "$lib" "$dst"; echo "Open C: $dst"
               done
             fi
