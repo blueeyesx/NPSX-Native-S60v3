@@ -142,8 +142,13 @@ public:
         }
     void ScanL()
         {
+        TBuf8<96> info;
+        info.Format(_L8("scan: layar %dx%d, back=%d gc=%d"), Size().iWidth, Size().iHeight, iBack != NULL, iGc != NULL);
+        Log(info);
         Render();   // layar pembuka dulu
+        Log(_L8("scan: splash digambar"));
         iCoeEnv->WsSession().Flush();
+        Log(_L8("scan: flush ok"));
         RFs& fs = iCoeEnv->FsSession();
         _LIT(KE, "E:\\PS1\\"); _LIT(KF, "F:\\PS1\\"); _LIT(KC, "C:\\Data\\PS1\\");
         ScanDirL(fs, KE); ScanDirL(fs, KF); ScanDirL(fs, KC);
@@ -237,11 +242,15 @@ private:
     void ScanDirL(RFs& aFs, const TDesC& aDir)
         {
         CDir* list = NULL;
-        if (aFs.GetDir(aDir, KEntryAttNormal, ESortByName, list) != KErrNone) return;
+        TBuf8<64> m; m.Copy(aDir.Left(64)); Log(m);
+        TInt gd = aFs.GetDir(aDir, KEntryAttNormal, ESortByName, list);
+        m.Format(_L8("GetDir %d, jumlah %d"), gd, gd == KErrNone ? list->Count() : 0); Log(m);
+        if (gd != KErrNone) return;
         CleanupStack::PushL(list);
         for (TInt i = 0; i < list->Count(); i++)
             {
             const TDesC& name = (*list)[i].iName;
+            TBuf8<128> f8; f8.Copy(name.Left(128)); Log(f8);   // dicatat SEBELUM diproses
             TParsePtrC p(name);
             TPtrC ext = p.Ext();
             if (ext.CompareF(_L(".cue")) && ext.CompareF(_L(".iso")) && ext.CompareF(_L(".img")) &&
@@ -254,7 +263,9 @@ private:
                 TEntry e;
                 if (aFs.Entry(cue, e) == KErrNone) continue;
                 }
+            Log(_L8("alokasi TGame"));
             TGame* g = new (ELeave) TGame;
+            Log(_L8("alokasi ok"));
             CleanupStack::PushL(g);
             g->iPath = aDir; g->iPath.Append(name);
             g->iTitle = p.Name().Left(80);
@@ -606,4 +617,4 @@ class CNpsxApp : public CAknApplication
     CApaDocument* CreateDocumentL() { return new (ELeave) CNpsxDoc(*this); }
     };
 static CApaApplication* NewApp() { return new CNpsxApp; }
-GLDEF_C TInt E32Main() { Log(_L8("mulai - build v3"), ETrue); return EikStart::RunApplication(NewApp); }
+GLDEF_C TInt E32Main() { Log(_L8("mulai - build v4"), ETrue); return EikStart::RunApplication(NewApp); }
