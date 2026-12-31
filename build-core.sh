@@ -18,6 +18,7 @@ mk.write_text(src)
 PY
 python3 patches/dynarec/patch_dynarec.py vendor/pcsx_rearmed
 python3 patches/sio/patch_sio.py vendor/pcsx_rearmed
+python3 patches/n95/patch_libretro.py vendor/pcsx_rearmed
 set -o pipefail
 sed -i "s/-Ofast/-O3 -ffast-math/g" vendor/pcsx_rearmed/Makefile vendor/pcsx_rearmed/Makefile.libretro
 # salinan gcce.h di compat membuat "../symcpp.h" mengarah ke pengganti kita
