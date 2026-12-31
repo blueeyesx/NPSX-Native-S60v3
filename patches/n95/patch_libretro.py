@@ -90,3 +90,25 @@ if "npsx_trace" not in e:
     e = "extern void npsx_trace(const char *msg);\n" + e
     q.write_bytes(e.encode("latin-1"))
     print("emu_if.c ditambal (jejak)")
+
+# jejak lebih rapat saat masuk dynarec
+def trace_c(name, pairs):
+    f = Path(sys.argv[1]) / "libpcsxcore" / "new_dynarec" / name
+    t = f.read_bytes().decode("latin-1").replace("\r\n", "\n")
+    if "NPSX_T2" in t:
+        return
+    for rx, add in pairs:
+        t, n = re.subn(rx, lambda m: m.group(0) + add, t, count=1, flags=re.M)
+        if n != 1:
+            print("peringatan: jejak dilewati di", name, rx)
+    f.write_bytes((t + "\n/* NPSX_T2 */\n").encode("latin-1"))
+
+import re
+def once(msg):
+    return "\n  { static int k; if (k < 3) { k++; SysPrintf(\"%s\\n\"); } }" % msg
+trace_c("emu_if.c", [(r"void \*drc_local = \(char \*\)regs - LO_psxRegs;(?=\n\n\tassert)",
+    "\n\tif (npsx_n < 1) SysPrintf(\"drc: pc=%08x ht=%p lo=%d\\n\", regs->pc,\n"
+    "\t\t*(void **)((char *)drc_local + LO_hash_table_ptr), (int)LO_psxRegs);")])
+trace_c("new_dynarec.c", [
+    (r"^[^\n;]*\bndrc_get_addr_ht\s*\([^;{]*\)\s*\{", once("drc: get_addr_ht")),
+    (r"^[^\n;]*\bget_addr\s*\([^;{]*\)\s*\{", once("drc: get_addr"))])
