@@ -20,9 +20,31 @@ def rep(old, new):
 def T(msg):
     return 'npsx_trace("core: %s");\n' % msg
 
-# 1) pakai cabang "cek nama BIOS umum" (tanpa opendir/readdir)
-rep("static void bios_list_scan(const char *dirpath)\n{\n#if defined(VITA)\n",
-    "static void bios_list_scan(const char *dirpath)\n{\n#if defined(VITA) || defined(__SYMBIAN32__)\n")
+# 1) lewati seluruh daftar BIOS bawaan core (mental di N95 ada di bagian ini)
+rep("static bool bios_list_update(const char *dir)\n{\n   size_t old_count = bios_list.count;\n   size_t i;\n",
+    "static bool bios_list_update(const char *dir)\n{\n   size_t old_count = bios_list.count;\n   size_t i;\n"
+    "#ifdef __SYMBIAN32__\n   return false;   /* NPSX_N95 */\n#endif\n")
+#    sebagai gantinya: pakai file BIOS bernama umum bila ada, selain itu HLE
+rep("   prepare_bios(mode);\n",
+    "   prepare_bios(mode);\n"
+    "#ifdef __SYMBIAN32__\n"
+    "   {\n"
+    "      static const char *const n[] = { \"scph1001.bin\", \"scph5501.bin\", \"scph7001.bin\",\n"
+    "         \"scph101.bin\", \"scph5500.bin\", \"scph5502.bin\" };\n"
+    "      size_t k, r;\n"
+    "      for (k = 0; k < sizeof(n) / sizeof(n[0]); k++) {\n"
+    "         FILE *f;\n"
+    "         snprintf(path, sizeof(path), \"E:\\\\PS1\\\\bios\\\\%s\", n[k]);\n"
+    "         f = fopen(path, \"rb\");\n"
+    "         if (!f) continue;\n"
+    "         fclose(f);\n"
+    "         for (r = 0; r < sizeof(Config.Bios) / sizeof(Config.Bios[0]); r++)\n"
+    "            snprintf(Config.Bios[r], sizeof(Config.Bios[r]), \"%s\", n[k]);\n"
+    "         npsx_trace(n[k]);\n"
+    "         break;\n"
+    "      }\n"
+    "   }\n"
+    "#endif\n")
 # 2) opsi core tidak dipakai
 rep("static void register_core_options(void)\n{\n   bool option_categories = false;\n",
     "static void register_core_options(void)\n{\n   bool option_categories = false;\n"
@@ -31,6 +53,8 @@ rep("static void register_core_options(void)\n{\n   bool option_categories = fal
 rep("static bool bios_list_update(const char *dir);\n",
     "extern void npsx_trace(const char *msg);\nstatic bool bios_list_update(const char *dir);\n")
 rep("   environ_cb = cb;\n\n", "   environ_cb = cb;\n   " + T("set_environment") + "\n")
+rep("   environ_cb(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void*)ports);\n",
+    "   environ_cb(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void*)ports);\n   " + T("controller ok"))
 rep("      bios_list_update(dir);\n\n   register_core_options();\n",
     "      bios_list_update(dir);\n   " + T("bios ok") + "\n   register_core_options();\n")
 rep("   ret = emu_core_preinit();\n", "   " + T("preinit") + "   ret = emu_core_preinit();\n")
