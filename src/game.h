@@ -80,17 +80,22 @@ public:
         {
         Log(_L8("game: mulai")); iFrames = 0;
         iDoneCb = aDone; gFlip = aFlip; gPad = 0; gXrgb = EFalse;
-        CreateWindowL(); SetRect(aRect);
+        CreateWindowL(); Log(_L8("game: window ok")); SetRect(aRect); Log(_L8("game: rect ok"));
         iBmp = new (ELeave) CFbsBitmap;
         User::LeaveIfError(iBmp->Create(Size(), EColor16MU));
+        Log(_L8("game: bitmap ok"));
         gW = Size().iWidth; gH = Size().iHeight;
         gStride = CFbsBitmap::ScanLineLength(gW, EColor16MU) / 4;
-        iBmp->LockHeap(); memset(iBmp->DataAddress(), 0, gStride * gH * 4); iBmp->UnlockHeap();
+        iBmp->LockHeap(); Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4); iBmp->UnlockHeap();
+        Log(_L8("game: bersih ok"));
         iSlot = 1;
         iMenuBmp = new (ELeave) CFbsBitmap;
         User::LeaveIfError(iMenuBmp->Create(Size(), EColor16MU));
+        Log(_L8("game: bitmap menu ok"));
         iMenuDev = CFbsBitmapDevice::NewL(iMenuBmp);
+        Log(_L8("game: device ok"));
         User::LeaveIfError(iMenuDev->CreateContext(iMenuGc));
+        Log(_L8("game: context ok"));
         TFontSpec spec(_L("Nokia Sans S60"), 16);
         spec.iFontStyle.SetStrokeWeight(EStrokeWeightBold);
         User::LeaveIfError(iCoeEnv->ScreenDevice()->GetNearestFontInPixels(iFont, spec));
@@ -207,7 +212,7 @@ private:
     void Resume()
         {
         iMenu = EFalse;
-        iBmp->LockHeap(); memset(iBmp->DataAddress(), 0, gStride * gH * 4); iBmp->UnlockHeap();
+        iBmp->LockHeap(); Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4); iBmp->UnlockHeap();
         if (!iIdle->IsActive()) iIdle->Start(TCallBack(Step, this));
         }
     void Back()

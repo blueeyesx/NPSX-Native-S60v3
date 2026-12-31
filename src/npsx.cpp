@@ -624,4 +624,4 @@ class CNpsxApp : public CAknApplication
     CApaDocument* CreateDocumentL() { return new (ELeave) CNpsxDoc(*this); }
     };
 static CApaApplication* NewApp() { return new CNpsxApp; }
-GLDEF_C TInt E32Main() { Log(_L8("mulai - build v6"), ETrue); return EikStart::RunApplication(NewApp); }
+GLDEF_C TInt E32Main() { Log(_L8("mulai - build v7"), ETrue); return EikStart::RunApplication(NewApp); }
