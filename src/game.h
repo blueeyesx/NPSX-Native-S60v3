@@ -8,7 +8,7 @@
 extern "C" void npsx_trace(const char* aMsg)   // dipanggil dari core
     { Log(TPtrC8((const TUint8*)aMsg)); }
 
-static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 2; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb; static TBool gDrc;
+static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 2; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb; static TBool gDrc; static TBool gReverb; static TBool gInterp;
 // orientasi: 0 Auto, 1 Potret, 2 Landscape, 3 Landscape terbalik, 4 Potret terbalik
 static TInt gOrient = 0; static TBool gOrientKey = ETrue; static TInt gClock = 0;
 static TBool gAutoSkip = ETrue, gFps = ETrue; static TInt gDrawn;
@@ -52,8 +52,8 @@ static bool EnvCb(unsigned cmd, void* data)
             else if (!strcmp(v->key, "pcsx_rearmed_frameskip_interval")) { static const char* const n[] = { "0", "1", "2", "3", "4" }; v->value = n[gSkip]; }
             if (!strcmp(v->key, "pcsx_rearmed_psxclock"))
                 { static const char* const c[] = { "auto", "30", "40", "50", "70" }; v->value = c[gClock]; }
-            if (!strcmp(v->key, "pcsx_rearmed_spu_reverb")) v->value = "disabled";
-            if (!strcmp(v->key, "pcsx_rearmed_spu_interpolation")) v->value = "off";
+            if (!strcmp(v->key, "pcsx_rearmed_spu_reverb")) v->value = gReverb ? "enabled" : "disabled";
+            if (!strcmp(v->key, "pcsx_rearmed_spu_interpolation")) v->value = gInterp ? "simple" : "off";
             return v->value != NULL;
             }
         default: return false;
@@ -285,13 +285,13 @@ public:
         return EKeyWasConsumed;
         }
 private:
-    enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EDrc, EClock, EOrient, EOrientKey, EVolPreset, EVol, EStretch, EBack, EMap, EMapSel, EMapSet, EMapReset, EAutoSkip, EFpsShow };
-    TInt Count() const { return iPage == 0 ? 8 : iPage == 1 ? 9 : iPage == 2 ? 4 : 16; }
+    enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EDrc, EClock, EOrient, EOrientKey, EVolPreset, EVol, EStretch, EBack, EMap, EMapSel, EMapSet, EMapReset, EAutoSkip, EFpsShow, EReverb, EInterp };
+    TInt Count() const { return iPage == 0 ? 8 : iPage == 1 ? 9 : iPage == 2 ? 6 : 16; }
     TInt IdAt(TInt i) const
         {
         static const TInt p0[] = { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EMap, EExit };
         static const TInt p1[] = { ESkip, EAutoSkip, EFpsShow, EAspect, EDrc, EClock, EOrient, EOrientKey, EBack };
-        static const TInt p2[] = { EVolPreset, EVol, EStretch, EBack };
+        static const TInt p2[] = { EVolPreset, EVol, EStretch, EReverb, EInterp, EBack };
         if (iPage == 3) return i < 14 ? 100 + i : i == 14 ? TInt(EMapReset) : TInt(EBack);
         return iPage == 0 ? p0[i] : iPage == 1 ? p1[i] : p2[i];
         }
@@ -322,6 +322,8 @@ private:
         else if (id == ESkip) { gSkip = (gSkip + aDir + 5) % 5; gChanged = ETrue; }
         else if (id == EAutoSkip) { gAutoSkip = !gAutoSkip; if (!gAutoSkip) gChanged = ETrue; }
         else if (id == EFpsShow) gFps = !gFps;
+        else if (id == EReverb) { gReverb = !gReverb; gChanged = ETrue; }
+        else if (id == EInterp) { gInterp = !gInterp; gChanged = ETrue; }
         else if (id == EAspect) gFull = !gFull;
         else if (id == EDrc) { gDrc = !gDrc; gChanged = ETrue; Log(gDrc ? _L8("dynarec: ON") : _L8("dynarec: OFF")); }
         else if (id == EClock) { gClock = (gClock + aDir + 5) % 5; gChanged = ETrue; }
@@ -407,6 +409,8 @@ private:
             case EMap: aText.Copy(_L("Mapping Tombol  >")); break;
             case EMapReset: aText.Copy(_L("Kembalikan default")); break;
             case EAutoSkip: aText.Copy(gAutoSkip ? _L("Frameskip Auto: ON") : _L("Frameskip Auto: OFF")); break;
+            case EReverb: aText.Copy(gReverb ? _L("Reverb: ON") : _L("Reverb: OFF")); break;
+            case EInterp: aText.Copy(gInterp ? _L("Interpolasi suara: ON") : _L("Interpolasi suara: OFF")); break;
             case EFpsShow: aText.Copy(gFps ? _L("Tampilkan FPS: ON") : _L("Tampilkan FPS: OFF")); break;
             case EAspect: aText.Copy(gFull ? _L("Aspect Ratio: Layar penuh") : _L("Aspect Ratio: 4:3")); break;
             default: aText.Copy(_L("<  Kembali")); break;
