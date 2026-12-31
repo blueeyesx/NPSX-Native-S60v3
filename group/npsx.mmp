@@ -10,7 +10,7 @@ STATICLIBRARY pcsx_rearmed_libretro_symbian.lib
 LIBRARY libc.lib libm.lib libpthread.lib hal.lib
 LANG SC
 SOURCEPATH ../src
-SOURCE npsx.cpp symbian_jit.cpp unwind_stubs.cpp
+SOURCE npsx.cpp symbian_jit.cpp unwind_stubs.cpp symbian_audio.cpp
 SOURCEPATH ../data
 START RESOURCE npsx.rss
 HEADER
@@ -23,4 +23,5 @@ START RESOURCE npsx_reg.rss
 TARGETPATH \private\10003a3f\apps
 END
 LIBRARY euser.lib cone.lib eikcore.lib avkon.lib apparc.lib ws32.lib
+LIBRARY mediaclientaudiostream.lib
 LIBRARY bitgdi.lib gdi.lib fbscli.lib efsrv.lib imageconversion.lib
