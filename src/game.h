@@ -8,7 +8,7 @@
 extern "C" void npsx_trace(const char* aMsg)   // dipanggil dari core
     { Log(TPtrC8((const TUint8*)aMsg)); }
 
-static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 2; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb;
+static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 2; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb; static TBool gDrc;
 static bool EnvCb(unsigned cmd, void* data)
     {
     switch (cmd)
@@ -21,7 +21,7 @@ static bool EnvCb(unsigned cmd, void* data)
             {
             retro_variable* v = (retro_variable*)data;
             v->value = NULL;
-            if (!strcmp(v->key, "pcsx_rearmed_drc")) v->value = "disabled";
+            if (!strcmp(v->key, "pcsx_rearmed_drc")) v->value = gDrc ? "enabled" : "disabled";
             else if (!strcmp(v->key, "pcsx_rearmed_frameskip_type")) v->value = "fixed_interval";
             else if (!strcmp(v->key, "pcsx_rearmed_frameskip_interval")) { static const char* const n[] = { "0", "1", "2", "3", "4" }; v->value = n[gSkip]; }
             return v->value != NULL;
@@ -104,12 +104,6 @@ public:
         spec.iFontStyle.SetStrokeWeight(EStrokeWeightBold);
         User::LeaveIfError(iCoeEnv->ScreenDevice()->GetNearestFontInPixels(iFont, spec));
         Log(_L8("game: layar siap"));
-        // uji pustaka C sistem satu per satu: baris terakhir = fungsi yang mental
-        Log(_L8("uji: atoi")); volatile int u = atoi("5");
-        Log(_L8("uji: malloc")); void* um = malloc(64); free(um);
-        Log(_L8("uji: fopen")); FILE* uf = fopen("C:\\Data\\npsx.log", "rb"); if (uf) fclose(uf);
-        Log(_L8("uji: snprintf")); char ub[16]; snprintf(ub, sizeof(ub), "%d", u);
-        Log(_L8("uji: semua lolos"));
         TBuf8<KMaxFileName + 1> path;
         for (TInt i = 0; i < aPath.Length(); i++) path.Append(aPath[i]);   // nama ASCII
         retro_set_environment(EnvCb); retro_set_video_refresh(VideoCb);
@@ -150,6 +144,20 @@ public:
         gOut = NULL; delete iBmp;
         delete iMenuGc; delete iMenuDev; delete iMenuBmp;
         if (iFont) iCoeEnv->ScreenDevice()->ReleaseFont(iFont);
+        }
+    void SizeChanged()   // layar diputar: buat ulang buffer sesuai ukuran baru
+        {
+        if (!iFont || !iBmp || !iMenuBmp) return;   // belum selesai dibuat
+        TSize s = Size();
+        if (s.iWidth == gW && s.iHeight == gH) return;
+        delete iMenuGc; iMenuGc = NULL; delete iMenuDev; iMenuDev = NULL;
+        if (iBmp->Resize(s) != KErrNone || iMenuBmp->Resize(s) != KErrNone) { iQuit = ETrue; return; }
+        TRAPD(err, iMenuDev = CFbsBitmapDevice::NewL(iMenuBmp));
+        if (err != KErrNone || iMenuDev->CreateContext(iMenuGc) != KErrNone) { iQuit = ETrue; return; }
+        gW = s.iWidth; gH = s.iHeight;
+        gStride = CFbsBitmap::ScanLineLength(gW, EColor16MU) / 4;
+        iBmp->LockHeap(); Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4); iBmp->UnlockHeap();
+        if (iMenu) RenderMenu();
         }
     TKeyResponse OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         {
@@ -210,8 +218,8 @@ public:
         return EKeyWasConsumed;
         }
 private:
-    enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EVolPreset, EVol, EStretch, EBack };
-    TInt Count() const { return iPage == 0 ? 7 : iPage == 1 ? 3 : 4; }
+    enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EDrc, EVolPreset, EVol, EStretch, EBack };
+    TInt Count() const { return iPage == 0 ? 7 : iPage == 1 ? 4 : 4; }
     TInt IdAt(TInt i) const
         {
         if (iPage == 0) return i;
@@ -236,6 +244,7 @@ private:
         if (id == ESlot) iSlot = (iSlot - 1 + aDir + 5) % 5 + 1;
         else if (id == ESkip) { gSkip = (gSkip + aDir + 5) % 5; gChanged = ETrue; }
         else if (id == EAspect) gFull = !gFull;
+        else if (id == EDrc) { gDrc = !gDrc; gChanged = ETrue; Log(gDrc ? _L8("dynarec: ON") : _L8("dynarec: OFF")); }
         else if (id == EStretch) { gStretch = !gStretch; npsx_audio_set_stretch(gStretch); }
         else if (id == EVolPreset)   // Kecil 10% - Sedang 25% - Tinggi 50%
             {
@@ -291,6 +300,7 @@ private:
             case ESkip: if (gSkip) aText.Format(_L("Frameskip: %d"), gSkip);
                         else aText.Copy(_L("Frameskip: Mati"));
                         break;
+            case EDrc: aText.Copy(gDrc ? _L("Dynarec: ON") : _L("Dynarec: OFF")); break;
             case EAspect: aText.Copy(gFull ? _L("Aspect Ratio: Layar penuh") : _L("Aspect Ratio: 4:3")); break;
             default: aText.Copy(_L("<  Kembali")); break;
             }

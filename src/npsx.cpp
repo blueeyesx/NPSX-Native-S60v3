@@ -157,6 +157,10 @@ public:
         Render();
         Log(_L8("daftar tampil"));
         }
+    void ResizeGame(const TRect& aRect)
+        {
+        if (iGame) { iGame->SetRect(aRect); iGame->DrawNow(); }
+        }
     void ScanGagal() { iReady = ETrue; Render(); }
     void SizeChanged()
         {
@@ -479,7 +483,7 @@ private:
                 }
             iBack->UnlockHeap();
             }
-        DrawNow();
+        if (!iGame) DrawNow();   // jangan menimpa layar game
         }
     void Render()
         {
@@ -587,7 +591,10 @@ public:
     void HandleResourceChangeL(TInt aType)
         {
         CAknAppUi::HandleResourceChangeL(aType);
-        if (aType == KEikDynamicLayoutVariantSwitch && iFlow) iFlow->SetRect(Screen());
+        if (aType == KEikDynamicLayoutVariantSwitch && iFlow) {
+            iFlow->SetRect(Screen());
+            iFlow->ResizeGame(Screen());
+            }
         }
     void HandleCommandL(TInt aCommand) { if (aCommand == EEikCmdExit) Exit(); }
 private:
@@ -624,4 +631,4 @@ class CNpsxApp : public CAknApplication
     CApaDocument* CreateDocumentL() { return new (ELeave) CNpsxDoc(*this); }
     };
 static CApaApplication* NewApp() { return new CNpsxApp; }
-GLDEF_C TInt E32Main() { Log(_L8("mulai - build v11"), ETrue); return EikStart::RunApplication(NewApp); }
+GLDEF_C TInt E32Main() { Log(_L8("mulai - build v12"), ETrue); return EikStart::RunApplication(NewApp); }
