@@ -21,6 +21,22 @@ const TInt KArt = 160;   // ukuran cover tersimpan (mendekati ukuran tampil)
 
 struct TGame { TFileName iPath; TBuf<80> iTitle; TUint32 iArt[KArt * KArt]; };
 
+// Log langkah ke C:\Data\npsx.log untuk mencari titik aplikasi keluar
+static void Log(const TDesC8& aMsg, TBool aNew = EFalse)
+    {
+    _LIT(KLog, "C:\\Data\\npsx.log");
+    RFs fs; RFile f;
+    if (fs.Connect() != KErrNone) return;
+    TInt err = aNew ? KErrNotFound : f.Open(fs, KLog, EFileWrite);
+    if (err != KErrNone) err = f.Replace(fs, KLog, EFileWrite);
+    if (err == KErrNone)
+        {
+        TInt pos = 0; f.Seek(ESeekEnd, pos);
+        f.Write(aMsg); f.Write(_L8("\r\n")); f.Flush(); f.Close();
+        }
+    fs.Close();
+    }
+
 class CWaiter : public CActive
     {
 public:
@@ -132,6 +148,7 @@ public:
         iReady = ETrue;
         Render();
         }
+    void ScanGagal() { iReady = ETrue; Render(); }
     void SizeChanged()
         {
         delete iGc; iGc = NULL; delete iDev; iDev = NULL; delete iBack; iBack = NULL;
@@ -235,6 +252,7 @@ private:
             CleanupStack::PushL(g);
             g->iPath = aDir; g->iPath.Append(name);
             g->iTitle = p.Name().Left(80);
+            TBuf8<256> n8; n8.Copy(name.Left(256)); Log(n8);   // game yang sedang dimuat
             TBool ok = EFalse;
             const TText* const exts[] = { _S(".jpg"), _S(".png"), _S(".jpeg") };
             for (TInt k = 0; k < 3 && !ok; k++)
@@ -529,9 +547,11 @@ public:
         iFlow->SetMopParent(this);
         iFlow->ConstructL(Screen());
         AddToStackL(iFlow);
-        iFlow->ScanL();
+        Log(_L8("UI siap"));
+        iBoot = CIdle::NewL(CActive::EPriorityLow);   // muat daftar SETELAH aplikasi selesai disiapkan
+        iBoot->Start(TCallBack(Boot, this));
         }
-    ~CNpsxUi() { if (iFlow) { RemoveFromStack(iFlow); delete iFlow; } }
+    ~CNpsxUi() { delete iBoot; if (iFlow) { RemoveFromStack(iFlow); delete iFlow; } }
     void HandleResourceChangeL(TInt aType)
         {
         CAknAppUi::HandleResourceChangeL(aType);
@@ -545,7 +565,17 @@ private:
         AknLayoutUtils::LayoutMetricsRect(AknLayoutUtils::EScreen, r);
         return r;
         }
+    static TInt Boot(TAny* aSelf)
+        {
+        CNpsxUi& u = *static_cast<CNpsxUi*>(aSelf);
+        Log(_L8("memuat daftar game"));
+        TRAPD(err, u.iFlow->ScanL());
+        TBuf8<32> m; m.Format(_L8("selesai, kode %d"), err); Log(m);
+        if (err != KErrNone) u.iFlow->ScanGagal();
+        return 0;
+        }
     CFlow* iFlow;
+    CIdle* iBoot;
     };
 
 class CNpsxDoc : public CAknDocument
@@ -560,4 +590,4 @@ class CNpsxApp : public CAknApplication
     CApaDocument* CreateDocumentL() { return new (ELeave) CNpsxDoc(*this); }
     };
 static CApaApplication* NewApp() { return new CNpsxApp; }
-GLDEF_C TInt E32Main() { return EikStart::RunApplication(NewApp); }
+GLDEF_C TInt E32Main() { Log(_L8("mulai"), ETrue); return EikStart::RunApplication(NewApp); }
