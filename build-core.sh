@@ -25,7 +25,7 @@ mkdir -p patches/compat/gcce
 cp "${EPOCROOT%/}/epoc32/include/gcce/gcce.h" patches/compat/gcce/gcce.h
 python3 patches/compat/gcc3_fix.py
 cd vendor/pcsx_rearmed
-make -k -j4 -f Makefile.libretro platform=symbian \
+make -k -j4 -f Makefile.libretro platform=symbian PARTIAL_LINKING=0 STATIC_LINKING=1 pcsx_rearmed_libretro_symbian.a \
   SYMBIAN_SDK="${EPOCROOT%/}" NPSX_COMPAT="$GITHUB_WORKSPACE/patches/compat" \
   CC=arm-none-symbianelf-gcc CXX=arm-none-symbianelf-g++ \
   AR=arm-none-symbianelf-ar LD=arm-none-symbianelf-ld 2>&1 | tee "$GITHUB_WORKSPACE/core.log"
