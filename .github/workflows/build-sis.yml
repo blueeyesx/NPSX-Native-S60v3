@@ -205,6 +205,8 @@ jobs:
           # subshell: lingkungan FP1 dan FP2 tidak saling bocor
           ( build_one FP1 env-fp1.sh )
           ( build_one FP2 env.sh )
+          # Impor pustaka C pada EXE FP1 rusak (ordinal 0): SIS FP1 memakai EXE FP2 (teruji di N95 8GB)
+          cp "$OUT/FP2/sys/bin/npsx.exe" "$OUT/FP1/sys/bin/npsx.exe"
 
       - name: Package SIS files
         run: |
