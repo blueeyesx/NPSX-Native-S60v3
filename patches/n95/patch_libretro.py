@@ -6,13 +6,14 @@ from pathlib import Path
 
 p = Path(sys.argv[1]) / "frontend" / "libretro.c"
 s = p.read_bytes().decode("latin-1")
-if "NPSX_N95" in s:
-    sys.exit(0)
+done = "NPSX_N95" in s
 nl = "\r\n" if "\r\n" in s else "\n"
 s = s.replace("\r\n", "\n")
 
 def rep(old, new):
     global s
+    if done:
+        return
     if s.count(old) != 1:
         raise SystemExit("libretro.c: pola harus ada tepat sekali:\n" + old)
     s = s.replace(old, new)
@@ -64,5 +65,28 @@ rep("   loadPSXBios();\n", "   " + T("load bios") + "   loadPSXBios();\n   " + T
 rep('   if (log_cb)\n      log_cb(RETRO_LOG_INFO, "%s", msg);\n}\n',
     '   if (log_cb)\n      log_cb(RETRO_LOG_INFO, "%s", msg);\n'
     '#ifdef __SYMBIAN32__\n   { static int n; if (n < 300) { n++; npsx_trace(msg); } }\n#endif\n}\n')
-p.write_bytes(s.replace("\n", nl).encode("latin-1"))
+if not done: p.write_bytes(s.replace("\n", nl).encode("latin-1"))
 print("libretro.c ditambal (N95)")
+
+# jejak dynarec di emu_if.c
+q = Path(sys.argv[1]) / "libpcsxcore" / "new_dynarec" / "emu_if.c"
+e = q.read_bytes().decode("latin-1").replace("\r\n", "\n")
+if "npsx_trace" not in e:
+    def rq(old, new):
+        global e
+        if e.count(old) != 1:
+            raise SystemExit("emu_if.c: pola harus ada tepat sekali:\n" + old)
+        e = e.replace(old, new)
+    rq("\tnew_dyna_pcsx_mem_init();\n",
+       "\tnpsx_trace(\"drc: mem_init\");\n\tnew_dyna_pcsx_mem_init();\n\tnpsx_trace(\"drc: mem_init ok\");\n")
+    rq("static void ari64_execute_until(psxRegisters *regs)\n{\n",
+       "static void ari64_execute_until(psxRegisters *regs)\n{\n\tstatic int npsx_n;\n")
+    rq("\tnew_dyna_start(drc_local);\n",
+       "\tif (npsx_n < 3) npsx_trace(\"drc: masuk kode\");\n\tnew_dyna_start(drc_local);\n"
+       "\tif (npsx_n < 3) { npsx_n++; npsx_trace(\"drc: keluar kode\"); }\n")
+    rq("\tcase R3000ACPU_NOTIFY_AFTER_LOAD:\n\t\tari64_on_ext_change(data == NULL, 0);\n\t\tpsxInt.Notify(note, data);\n",
+       "\tcase R3000ACPU_NOTIFY_AFTER_LOAD:\n\t\tnpsx_trace(\"drc: after_load\");\n\t\tari64_on_ext_change(data == NULL, 0);\n"
+       "\t\tpsxInt.Notify(note, data);\n\t\tnpsx_trace(\"drc: after_load ok\");\n")
+    e = "extern void npsx_trace(const char *msg);\n" + e
+    q.write_bytes(e.encode("latin-1"))
+    print("emu_if.c ditambal (jejak)")
