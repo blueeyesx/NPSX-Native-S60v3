@@ -1,3 +1,6 @@
+#include <remconcoreapitarget.h>
+#include <remconcoreapitargetobserver.h>
+#include <remconinterfaceselector.h>
 #include <hal.h>
 // Layar game: host libretro tanpa Qt. Tahap 2: gambar + tombol fisik (belum ada suara).
 #include <stdint.h>
@@ -124,6 +127,55 @@ static void PollCb() {}
 static int16_t InputCb(unsigned port, unsigned dev, unsigned, unsigned id)
     { return (!port && dev == RETRO_DEVICE_JOYPAD && id < 16) ? (gPad >> id) & 1 : 0; }
 
+// tombol Volume & Media datang lewat RemCon; diteruskan sebagai "tombol" berkode 1000+
+enum { KVolUp = 1000, KVolDown, KPlay, KStop, KNext, KPrev, KFfwd, KRew };
+static const char* const KMediaName[8] = { "Vol +", "Vol -", "Play", "Stop", "Next", "Prev", "FFwd", "Rew" };
+class CMediaKeys : public CBase, public MRemConCoreApiTargetObserver
+    {
+public:
+    static CMediaKeys* NewL(CCoeControl* aView)
+        {
+        CMediaKeys* m = new (ELeave) CMediaKeys(aView); CleanupStack::PushL(m);
+        m->iTimer = CPeriodic::NewL(CActive::EPriorityStandard);
+        m->iSelector = CRemConInterfaceSelector::NewL();
+        CRemConCoreApiTarget::NewL(*m->iSelector, *m);   // milik selector
+        m->iSelector->OpenTargetL();
+        CleanupStack::Pop(m); return m;
+        }
+    ~CMediaKeys() { if (iTimer) iTimer->Cancel(); delete iTimer; delete iSelector; }
+    void MrccatoCommand(TRemConCoreApiOperationId aOp, TRemConCoreApiButtonAction aAct)
+        {
+        TInt k;
+        switch (aOp)
+            {
+            case ERemConCoreApiVolumeUp: k = KVolUp; break;
+            case ERemConCoreApiVolumeDown: k = KVolDown; break;
+            case ERemConCoreApiPausePlayFunction: case ERemConCoreApiPlay: case ERemConCoreApiPause: k = KPlay; break;
+            case ERemConCoreApiStop: k = KStop; break;
+            case ERemConCoreApiForward: k = KNext; break;
+            case ERemConCoreApiBackward: k = KPrev; break;
+            case ERemConCoreApiFastForward: k = KFfwd; break;
+            case ERemConCoreApiRewind: k = KRew; break;
+            default: return;
+            }
+        if (aAct == ERemConCoreApiButtonRelease) { Send(k, EEventKeyUp); return; }
+        Up();
+        Send(k, EEventKeyDown);
+        iHeld = k;
+        if (aAct == ERemConCoreApiButtonClick) iTimer->Start(100000, 100000, TCallBack(Tick, this));
+        }
+private:
+    CMediaKeys(CCoeControl* aView) : iView(aView) {}
+    void Send(TInt aCode, TEventCode aType)
+        {
+        TKeyEvent e; e.iCode = 0; e.iScanCode = aCode; e.iModifiers = 0; e.iRepeats = 0;
+        TRAP_IGNORE(iView->OfferKeyEventL(e, aType));
+        }
+    static TInt Tick(TAny* p) { static_cast<CMediaKeys*>(p)->Up(); return 0; }
+    void Up() { iTimer->Cancel(); if (iHeld) { Send(iHeld, EEventKeyUp); iHeld = 0; } }
+    CCoeControl* iView; CRemConInterfaceSelector* iSelector; CPeriodic* iTimer; TInt iHeld;
+    };
+
 class CGame : public CCoeControl
     {
 public:
@@ -154,6 +206,8 @@ public:
         TFontSpec small(_L("Nokia Sans S60"), 12);
         User::LeaveIfError(iCoeEnv->ScreenDevice()->GetNearestFontInPixels(iTiny, small));
         Log(_L8("game: layar siap"));
+        TRAPD(mediaErr, iMedia = CMediaKeys::NewL(this));   // gagal = hanya tombol media yang tidak aktif
+        if (mediaErr != KErrNone) Log(_L8("game: RemCon gagal"));
         TBuf8<KMaxFileName + 1> path;
         for (TInt i = 0; i < aPath.Length(); i++) path.Append(aPath[i]);   // nama ASCII
         retro_set_environment(EnvCb); retro_set_video_refresh(VideoCb);
@@ -187,6 +241,7 @@ public:
         }
     ~CGame()
         {
+        delete iMedia;
         delete iIdle;
         npsx_audio_close();
         if (iLoaded) retro_unload_game();
@@ -215,19 +270,34 @@ public:
         TInt s = aKey.iScanCode;
         if (aType == EEventKeyDown && s >= 'A' && s <= 'Z' && !(gUser[14] & 1))
             { gUser[14] |= 1; KeyFile(ETrue); }   // keypad angka tidak pernah mengirim huruf
-        TBool menuKey = s == EStdKeyBackspace || s == EStdKeyDevice1;   // softkey kiri = Start
+        TBool mapped = EFalse;
+        for (TInt m = 0; m < 14; m++) if (gUser[m] == s) mapped = ETrue;
+        // softkey kanan membuka menu, kecuali sudah dipakai sebagai tombol game
+        TBool menuKey = s == EStdKeyBackspace || (s == EStdKeyDevice1 && (iMenu || !mapped));
         if (iWait)   // menunggu tombol baru untuk mapping
             {
             if (aType == EEventKeyDown)
                 {
                 iWait = EFalse;
-                if (!menuKey)
+                TBool cancel = s == EStdKeyBackspace;   // softkey kanan boleh dipetakan
+                Log(_L8("mapping: tombol diterima"));
+                if (!cancel)
                     {
                     for (TInt k = 0; k < 14; k++) if (gUser[k] == s) gUser[k] = 0;
                     gUser[KBtn[iBtn]] = s; KeyFile(ETrue);
                     }
-                iNote.Copy(menuKey ? TX("Dibatalkan", "Cancelled") : TX("Tombol disimpan", "Key saved"));
+                iNote.Copy(cancel ? TX("Dibatalkan", "Cancelled") : TX("Tombol disimpan", "Key saved"));
                 RenderMenu(); DrawNow();
+                }
+            return EKeyWasConsumed;
+            }
+        if ((s == KVolUp || s == KVolDown) && !mapped)   // bawaan: atur volume
+            {
+            if (aType == EEventKeyDown)
+                {
+                gVol = s == KVolUp ? Min(400, (gVol / 10 + 1) * 10) : Max(0, (gVol - 1) / 10 * 10);
+                iToast = ETrue; iToastMs = User::NTickCount(); iRemake = ETrue;
+                if (iMenu) { iNote.Format(_L("Volume: %d%%"), gVol); RenderMenu(); DrawNow(); }
                 }
             return EKeyWasConsumed;
             }
@@ -405,7 +475,9 @@ private:
             TInt b = aId - 100, k = gUser[KBtn[b]];
             TBuf<12> n, d; n.Copy(TPtrC8((const TUint8*)KBtnName[gLang][b])); d.Copy(TPtrC8((const TUint8*)(IsQwerty() ? KDefQw[gLang][b] : KDefPad[gLang][b])));
             aText.Format(_L("%S: "), &n);
-            if (!k) aText.Append(d);
+            if (k >= KVolUp && k <= KRew) { TBuf<8> m; m.Copy(TPtrC8((const TUint8*)KMediaName[k - KVolUp])); aText.Append(m); }
+            else if (k == EStdKeyDevice1) aText.Append(TX("SK Kanan", "Right SK"));
+            else if (!k) aText.Append(d);
             else if (k > 32 && k < 127) aText.Append(TChar(k));
             else aText.AppendFormat(TX("kode %d", "code %d"), k);
             return;
@@ -571,7 +643,8 @@ private:
         }
     void MakeFps()   // teks putih di atas hitam = peta ketebalan huruf (bitmap menu tak terpakai saat main)
         {
-        TBuf<40> t; t.Format(TX("FPS %d  (gambar %d)", "FPS %d  (drawn %d)"), iShownFps, iShownDrawn);
+        TBuf<40> t; if (iToast) t.Format(_L("Volume: %d%%"), gVol);
+        else t.Format(TX("FPS %d  (gambar %d)", "FPS %d  (drawn %d)"), iShownFps, iShownDrawn);
         CFbsBitGc& gc = *iMenuGc;
         iFpsW = Min(iFont->TextWidthInPixels(t) + 12, gW - 8);
         gc.UseFont(iFont);
@@ -634,7 +707,17 @@ private:
             }
         g->iBmp->UnlockHeap();
         TBool fresh = gDrawn != g->iLastDrawn; g->iLastDrawn = gDrawn;
-        if (gFps && fresh)
+        if (g->iToast && User::NTickCount() - g->iToastMs > 1500)
+            {
+            g->iToast = EFalse; g->iRemake = ETrue;
+            if (!gFps)   // hapus kotak yang tertinggal di bidang hitam
+                {
+                g->iBmp->LockHeap();
+                Mem::FillZ(g->iBmp->DataAddress() + gStride * (gFlip ? gH - 26 : 6), gStride * 20 * 4);
+                g->iBmp->UnlockHeap();
+                }
+            }
+        if ((gFps || g->iToast) && fresh)
             {
             // menggambar teks harus di luar LockHeap
             if (g->iRemake) { g->iRemake = EFalse; g->MakeFps(); }
@@ -653,5 +736,5 @@ private:
         }
     CFbsBitmap* iBmp; CIdle* iIdle; TCallBack iDoneCb; TBool iQuit, iInit, iLoaded, iMenu, iArmed; TInt iSel, iPage, iSlot, iFrameUs, iDueUs; TUint32 iLastMs;
     CFbsBitmap* iMenuBmp; CFbsBitmapDevice* iMenuDev; CFbsBitGc* iMenuGc; CFont* iFont; CFont* iTiny;
-    TBuf<80> iName; TBuf<40> iNote; TInt iFrames; TBool iWait; TInt iBtn, iCount, iShownFps, iShownDrawn, iFpsW; TBool iRemake; TInt iLastDrawn; TUint32 iStatMs;
+    TBuf<80> iName; TBuf<40> iNote; TInt iFrames; TBool iWait; TInt iBtn, iCount, iShownFps, iShownDrawn, iFpsW; TBool iRemake; TBool iToast; TUint32 iToastMs; CMediaKeys* iMedia; TInt iLastDrawn; TUint32 iStatMs;
     };
