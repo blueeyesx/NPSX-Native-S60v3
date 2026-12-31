@@ -2,7 +2,7 @@
 // dan data dikirim per blok tetap dengan pengisian awal supaya tidak kresek saat buffer kosong.
 #include <e32std.h>
 #include <string.h>
-#include <MdaAudioOutputStream.h>
+#include <mdaaudiooutputstream.h>
 #include <mda/common/audio.h>
 #include "wsola.h"
 
