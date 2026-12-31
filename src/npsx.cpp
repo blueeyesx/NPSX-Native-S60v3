@@ -265,6 +265,7 @@ private:
             for (TInt k = 0; k < 3 && !ok; k++)
                 {
                 TFileName c(base); c.Append(TPtrC(exts[k]));
+                Log(k == 0 ? _L8("cari .jpg") : k == 1 ? _L8("cari .png") : _L8("cari .jpeg"));
                 TEntry ce;
                 if (aFs.Entry(c, ce) != KErrNone) continue;   // tidak ada: jangan sampai leave
                 TRAPD(err, LoadCoverL(aFs, c, g->iArt));
@@ -605,4 +606,4 @@ class CNpsxApp : public CAknApplication
     CApaDocument* CreateDocumentL() { return new (ELeave) CNpsxDoc(*this); }
     };
 static CApaApplication* NewApp() { return new CNpsxApp; }
-GLDEF_C TInt E32Main() { Log(_L8("mulai"), ETrue); return EikStart::RunApplication(NewApp); }
+GLDEF_C TInt E32Main() { Log(_L8("mulai - build v3"), ETrue); return EikStart::RunApplication(NewApp); }
