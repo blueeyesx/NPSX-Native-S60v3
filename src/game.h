@@ -299,6 +299,7 @@ private:
     void Resume()
         {
         iMenu = EFalse; iFpsW = 0;
+        iCount = 0; gDrawn = 0; iStatMs = User::NTickCount();
         iBmp->LockHeap(); Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4); iBmp->UnlockHeap();
         if (!iIdle->IsActive()) iIdle->Start(TCallBack(Step, this));
         }
@@ -485,6 +486,9 @@ private:
         iBmp->UnlockHeap();
         CFbsBitGc& gc = *iMenuGc;      // teks digambar setelah kunci bitmap dilepas
         gc.UseFont(iFont);
+        // tanpa kuas: DrawText berkotak tidak boleh mengisi latarnya (sisa kuas hitam dari MakeFps)
+        gc.SetBrushStyle(CGraphicsContext::ENullBrush);
+        gc.SetPenStyle(CGraphicsContext::ESolidPen);
         TInt asc = iFont->AscentInPixels();
         gc.SetPenColor(TRgb(200, 210, 255));
         const TDesC& title = iPage == 0 ? _L("Menu") : iPage == 1 ? _L("Video") : iPage == 2 ? _L("Audio") : _L("Atur tombol fisik");
