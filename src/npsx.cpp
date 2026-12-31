@@ -197,17 +197,13 @@ public:
                 break;
             case EKeyBackspace: case EKeyEscape:    // Clear / Backspace
                 Quit(); break;
-            case '*':   // Auto -> Potret -> Landscape -> Potret terbalik -> Landscape terbalik
-                {
-                iOrient = (iOrient + 1) % 5;
-                iFlip = iOrient >= 3;
-                static_cast<CAknAppUi*>(CEikonEnv::Static()->EikAppUi())->SetOrientationL(
-                    (iOrient == 1 || iOrient == 3) ? CAknAppUiBase::EAppUiOrientationPortrait :
-                    (iOrient == 2 || iOrient == 4) ? CAknAppUiBase::EAppUiOrientationLandscape :
-                                   CAknAppUiBase::EAppUiOrientationUnspecified);
+            case '*':
+                if (!gOrientKey) return EKeyWasNotConsumed;
+                gOrient = (gOrient + 1) % 5;
+                ApplyOrient();
+                iFlip = gFlip;
                 Render();
                 break;
-                }
             default: return EKeyWasNotConsumed;
             }
         return EKeyWasConsumed;
@@ -234,7 +230,8 @@ private:
         {
         CFlow& f = *static_cast<CFlow*>(aSelf);
         delete f.iGame; f.iGame = NULL;
-        f.DrawNow();
+        f.iFlip = gOrient >= 3;
+        f.Render();
         return 0;
         }
     void Quit()
@@ -569,7 +566,7 @@ private:
     CFont* iSmall; CFont* iBig; CFont* iTiny; CPeriodic* iTick;
     RPointerArray<TGame> iGames;
     TFileName iBase, iTmp;
-    TReal iPos, iTarget; TInt iOrient; TUint32 iLast;
+    TReal iPos, iTarget; TUint32 iLast;
     };
 
 class CNpsxUi : public CAknAppUi
@@ -631,4 +628,4 @@ class CNpsxApp : public CAknApplication
     CApaDocument* CreateDocumentL() { return new (ELeave) CNpsxDoc(*this); }
     };
 static CApaApplication* NewApp() { return new CNpsxApp; }
-GLDEF_C TInt E32Main() { Log(_L8("mulai - build v12"), ETrue); return EikStart::RunApplication(NewApp); }
+GLDEF_C TInt E32Main() { Log(_L8("mulai - build v13"), ETrue); return EikStart::RunApplication(NewApp); }

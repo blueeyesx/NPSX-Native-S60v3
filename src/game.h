@@ -9,6 +9,18 @@ extern "C" void npsx_trace(const char* aMsg)   // dipanggil dari core
     { Log(TPtrC8((const TUint8*)aMsg)); }
 
 static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 2; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb; static TBool gDrc;
+// orientasi: 0 Auto, 1 Potret, 2 Landscape, 3 Landscape terbalik, 4 Potret terbalik
+static TInt gOrient = 0; static TBool gOrientKey = ETrue; static TInt gClock = 0;
+static void ApplyOrient()
+    {
+    gFlip = gOrient >= 3;
+    CAknAppUi* ui = static_cast<CAknAppUi*>(CEikonEnv::Static()->EikAppUi());
+    TRAP_IGNORE(ui->SetOrientationL(
+        (gOrient == 1 || gOrient == 4) ? CAknAppUiBase::EAppUiOrientationPortrait :
+        (gOrient == 2 || gOrient == 3) ? CAknAppUiBase::EAppUiOrientationLandscape :
+                                         CAknAppUiBase::EAppUiOrientationUnspecified));
+    }
+
 static bool EnvCb(unsigned cmd, void* data)
     {
     switch (cmd)
@@ -24,6 +36,8 @@ static bool EnvCb(unsigned cmd, void* data)
             if (!strcmp(v->key, "pcsx_rearmed_drc")) v->value = gDrc ? "enabled" : "disabled";
             else if (!strcmp(v->key, "pcsx_rearmed_frameskip_type")) v->value = "fixed_interval";
             else if (!strcmp(v->key, "pcsx_rearmed_frameskip_interval")) { static const char* const n[] = { "0", "1", "2", "3", "4" }; v->value = n[gSkip]; }
+            if (!strcmp(v->key, "pcsx_rearmed_psxclock"))
+                { static const char* const c[] = { "auto", "30", "40", "50", "70" }; v->value = c[gClock]; }
             return v->value != NULL;
             }
         default: return false;
@@ -163,6 +177,16 @@ public:
         {
         TInt s = aKey.iScanCode;
         TBool menuKey = s == EStdKeyBackspace || s == EStdKeyDevice0 || s == EStdKeyDevice1;
+        if (gOrientKey && (s == '*' || s == EStdKeyNkpAsterisk))
+            {
+            if (aType == EEventKeyDown)
+                {
+                SetOrient((gOrient + 1) % 5);
+                if (iMenu) RenderMenu();
+                DrawNow();
+                }
+            return EKeyWasConsumed;
+            }
         if (iMenu)
             {
             if (gFlip)   // layar terbalik: arah ikut dibalik
@@ -218,8 +242,8 @@ public:
         return EKeyWasConsumed;
         }
 private:
-    enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EDrc, EVolPreset, EVol, EStretch, EBack };
-    TInt Count() const { return iPage == 0 ? 7 : iPage == 1 ? 4 : 4; }
+    enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EDrc, EClock, EOrient, EOrientKey, EVolPreset, EVol, EStretch, EBack };
+    TInt Count() const { return iPage == 0 ? 7 : iPage == 1 ? 7 : 4; }
     TInt IdAt(TInt i) const
         {
         if (iPage == 0) return i;
@@ -238,6 +262,14 @@ private:
         if (iPage) { iSel = iPage == 1 ? EVideo : EAudio; iPage = 0; }
         else Resume();
         }
+    void SetOrient(TInt aNew)
+        {
+        TBool old = gFlip;
+        gOrient = aNew; gPad = 0;
+        if (old != (gOrient >= 3))   // gambar terakhir ikut diputar 180
+            { iBmp->LockHeap(); Mirror(iBmp->DataAddress()); iBmp->UnlockHeap(); }
+        ApplyOrient();
+        }
     void Change(TInt aDir)
         {
         TInt id = Id();
@@ -245,6 +277,9 @@ private:
         else if (id == ESkip) { gSkip = (gSkip + aDir + 5) % 5; gChanged = ETrue; }
         else if (id == EAspect) gFull = !gFull;
         else if (id == EDrc) { gDrc = !gDrc; gChanged = ETrue; Log(gDrc ? _L8("dynarec: ON") : _L8("dynarec: OFF")); }
+        else if (id == EClock) { gClock = (gClock + aDir + 5) % 5; gChanged = ETrue; }
+        else if (id == EOrient) SetOrient((gOrient + aDir + 5) % 5);
+        else if (id == EOrientKey) gOrientKey = !gOrientKey;
         else if (id == EStretch) { gStretch = !gStretch; npsx_audio_set_stretch(gStretch); }
         else if (id == EVolPreset)   // Kecil 10% - Sedang 25% - Tinggi 50%
             {
@@ -301,6 +336,14 @@ private:
                         else aText.Copy(_L("Frameskip: Mati"));
                         break;
             case EDrc: aText.Copy(gDrc ? _L("Dynarec: ON") : _L("Dynarec: OFF")); break;
+            case EClock: { static const TInt c[] = { 0, 30, 40, 50, 70 };
+                if (gClock) aText.Format(_L("CPU Clock PSX: %d%%"), c[gClock]);
+                else aText.Copy(_L("CPU Clock PSX: Auto")); } break;
+            case EOrient: aText.Copy(_L("Orientasi: "));
+                aText.Append(gOrient == 0 ? _L("Auto") : gOrient == 1 ? _L("Potrait") : gOrient == 2 ? _L("Landscape") :
+                             gOrient == 3 ? _L("Landscape terbalik") : _L("Potrait terbalik"));
+                break;
+            case EOrientKey: aText.Copy(gOrientKey ? _L("Tombol Orientasi *: ON") : _L("Tombol Orientasi *: OFF")); break;
             case EAspect: aText.Copy(gFull ? _L("Aspect Ratio: Layar penuh") : _L("Aspect Ratio: 4:3")); break;
             default: aText.Copy(_L("<  Kembali")); break;
             }

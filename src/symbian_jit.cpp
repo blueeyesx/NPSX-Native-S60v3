@@ -5,6 +5,7 @@
 #include <e32std.h>
 #include <string.h>
 
+extern "C" void npsx_trace(const char* aMsg);
 static RChunk g_chunk;
 static TUint8* g_base = 0;
 static TInt g_size = 0;
@@ -29,6 +30,7 @@ void* npsx_jit_alloc(unsigned size)
     TInt sz = ((TInt)size + 0xFFF) & ~0xFFF;    // bulatkan ke halaman 4K
     if (g_chunk.CreateLocalCode(sz + KVeneerBytes, sz + KVeneerBytes) != KErrNone)
         return 0;
+    npsx_trace("jit: chunk ok");
     g_base = g_chunk.Base();
     g_size = sz;
     g_veneers = 0;
