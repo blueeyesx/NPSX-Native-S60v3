@@ -15,15 +15,23 @@ static TInt gOrient = 0; static TBool gOrientKey = ETrue; static TInt gClock = 0
 static TBool gAutoSkip = ETrue, gFps = ETrue; static TInt gDrawn;
 static TInt gUser[16];   // tombol pengganti per id libretro, 0 = bawaan
 static const TInt KBtn[14] = { 4,5,6,7, 0,8,1,9, 10,12,11,13, 2,3 };
-static const char* const KBtnName[14] = { "Atas","Bawah","Kiri","Kanan","X","O","Kotak","Segitiga","L1","L2","R1","R2","Select","Start" };
-// teks tombol bawaan (urutan sama dengan KBtnName): keypad (N95) dan QWERTY (E72)
-static const char* const KDefPad[14] = { "Atas","Bawah","Kiri","Kanan","Tengah","4","5","1","7","0","9","8","Call","SK Kiri" };
-static const char* const KDefQw[14] = { "Atas/T","Bawah/B","Kiri/F","Kanan/H","Tengah","Q/P","A/I","W/O","S/K","Z/,","D/L","X/.","E/Enter","Spasi" };
+// baris 0 = English, baris 1 = Bahasa Indonesia
+static const char* const KBtnName[2][14] = {
+    { "Up","Down","Left","Right","X","O","Square","Triangle","L1","L2","R1","R2","Select","Start" },
+    { "Atas","Bawah","Kiri","Kanan","X","O","Kotak","Segitiga","L1","L2","R1","R2","Select","Start" } };
+static const char* const KDefPad[2][14] = {
+    { "Up","Down","Left","Right","Center","4","5","1","7","0","9","8","Call","Left SK" },
+    { "Atas","Bawah","Kiri","Kanan","Tengah","4","5","1","7","0","9","8","Call","SK Kiri" } };
+static const char* const KDefQw[2][14] = {
+    { "Up/T","Down/B","Left/F","Right/H","Center","Q/P","A/I","W/O","S/K","Z/,","D/L","X/.","Call/E/Enter","LSK/Space" },
+    { "Atas/T","Bawah/B","Kiri/F","Kanan/H","Tengah","Q/P","A/I","W/O","S/K","Z/,","D/L","X/.","Call/E/Enter","SK Kiri/Spasi" } };
 static TBool IsQwerty()
     {
     // gUser[15]: 0 Auto, 1 N95, 2 E72. gUser[14]: pernah ada tombol huruf (berarti QWERTY)
-    return gUser[15] ? gUser[15] == 2 : gUser[14] == 1;
+    return gUser[15] ? gUser[15] == 2 : (gUser[14] & 1);
     }
+#define gLang ((gUser[14] >> 1) & 1)   // 0 = English (bawaan), 1 = Bahasa Indonesia
+#define TX(aId, aEn) (gLang ? TPtrC(_L(aId)) : TPtrC(_L(aEn)))
 static void KeyFile(TBool aSave)
     {
     RFs& fs = CEikonEnv::Static()->FsSession(); RFile f;
@@ -205,8 +213,8 @@ public:
     TKeyResponse OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         {
         TInt s = aKey.iScanCode;
-        if (aType == EEventKeyDown && s >= 'A' && s <= 'Z' && !gUser[14])
-            { gUser[14] = 1; KeyFile(ETrue); }   // keypad angka tidak pernah mengirim huruf
+        if (aType == EEventKeyDown && s >= 'A' && s <= 'Z' && !(gUser[14] & 1))
+            { gUser[14] |= 1; KeyFile(ETrue); }   // keypad angka tidak pernah mengirim huruf
         TBool menuKey = s == EStdKeyBackspace || s == EStdKeyDevice1;   // softkey kiri = Start
         if (iWait)   // menunggu tombol baru untuk mapping
             {
@@ -218,7 +226,7 @@ public:
                     for (TInt k = 0; k < 14; k++) if (gUser[k] == s) gUser[k] = 0;
                     gUser[KBtn[iBtn]] = s; KeyFile(ETrue);
                     }
-                iNote.Copy(menuKey ? _L("Dibatalkan") : _L("Tombol disimpan"));
+                iNote.Copy(menuKey ? TX("Dibatalkan", "Cancelled") : TX("Tombol disimpan", "Key saved"));
                 RenderMenu(); DrawNow();
                 }
             return EKeyWasConsumed;
@@ -307,11 +315,11 @@ public:
         return EKeyWasConsumed;
         }
 private:
-    enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EDrc, EClock, EOrient, EOrientKey, EVolPreset, EVol, EStretch, EBack, EMap, EMapSel, EMapSet, EMapReset, EAutoSkip, EFpsShow, EReverb, EInterp, EModel };
-    TInt Count() const { return iPage == 0 ? 8 : iPage == 1 ? 9 : iPage == 2 ? 6 : 17; }
+    enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EDrc, EClock, EOrient, EOrientKey, EVolPreset, EVol, EStretch, EBack, EMap, EMapSel, EMapSet, EMapReset, EAutoSkip, EFpsShow, EReverb, EInterp, EModel, ELang };
+    TInt Count() const { return iPage == 0 ? 9 : iPage == 1 ? 9 : iPage == 2 ? 6 : 17; }
     TInt IdAt(TInt i) const
         {
-        static const TInt p0[] = { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EMap, EExit };
+        static const TInt p0[] = { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EMap, ELang, EExit };
         static const TInt p1[] = { ESkip, EAutoSkip, EFpsShow, EAspect, EDrc, EClock, EOrient, EOrientKey, EBack };
         static const TInt p2[] = { EVolPreset, EVol, EStretch, EReverb, EInterp, EBack };
         if (iPage == 3) return i == 0 ? TInt(EModel) : i < 15 ? 99 + i : i == 15 ? TInt(EMapReset) : TInt(EBack);
@@ -346,6 +354,7 @@ private:
         else if (id == EAutoSkip) { gAutoSkip = !gAutoSkip; if (!gAutoSkip) gChanged = ETrue; }
         else if (id == EFpsShow) gFps = !gFps;
         else if (id == EModel) { gUser[15] = (gUser[15] + aDir + 3) % 3; KeyFile(ETrue); }
+        else if (id == ELang) { gUser[14] ^= 2; KeyFile(ETrue); }
         else if (id == EReverb) { gReverb = !gReverb; gChanged = ETrue; }
         else if (id == EInterp) { gInterp = !gInterp; gChanged = ETrue; }
         else if (id == EAspect) gFull = !gFull;
@@ -367,18 +376,18 @@ private:
         }
     void Activate()
         {
-        if (Id() >= 100) { iBtn = Id() - 100; iWait = ETrue; iNote.Copy(_L("Tekan tombol baru...")); return; }
+        if (Id() >= 100) { iBtn = Id() - 100; iWait = ETrue; iNote.Copy(TX("Tekan tombol baru...", "Press the new key...")); return; }
         switch (Id())
             {
             case EResume: Resume(); break;
-            case ESave: iNote.Copy(State(ETrue) ? _L("State disimpan") : _L("Gagal menyimpan")); break;
-            case ELoad: iNote.Copy(State(EFalse) ? _L("State dimuat") : _L("Gagal memuat")); break;
+            case ESave: iNote.Copy(State(ETrue) ? TX("State disimpan", "State saved") : TX("Gagal menyimpan", "Save failed")); break;
+            case ELoad: iNote.Copy(State(EFalse) ? TX("State dimuat", "State loaded") : TX("Gagal memuat", "Load failed")); break;
             case EVideo: iPage = 1; iSel = 0; break;
             case EAudio: iPage = 2; iSel = 0; break;
             case EExit: iQuit = ETrue; Resume(); break;
             case EBack: Back(); break;
             case EMap: iPage = 3; iSel = 0; break;
-            case EMapReset: Mem::FillZ(gUser, 14 * sizeof(TInt)); KeyFile(ETrue); iNote.Copy(_L("Tombol bawaan")); break;
+            case EMapReset: Mem::FillZ(gUser, 14 * sizeof(TInt)); KeyFile(ETrue); iNote.Copy(TX("Tombol bawaan", "Default keys")); break;
             default: Change(1); break;
             }
         }
@@ -394,52 +403,53 @@ private:
         if (aId >= 100)
             {
             TInt b = aId - 100, k = gUser[KBtn[b]];
-            TBuf<12> n, d; n.Copy(TPtrC8((const TUint8*)KBtnName[b])); d.Copy(TPtrC8((const TUint8*)(IsQwerty() ? KDefQw[b] : KDefPad[b])));
+            TBuf<12> n, d; n.Copy(TPtrC8((const TUint8*)KBtnName[gLang][b])); d.Copy(TPtrC8((const TUint8*)(IsQwerty() ? KDefQw[gLang][b] : KDefPad[gLang][b])));
             aText.Format(_L("%S: "), &n);
             if (!k) aText.Append(d);
             else if (k > 32 && k < 127) aText.Append(TChar(k));
-            else aText.AppendFormat(_L("kode %d"), k);
+            else aText.AppendFormat(TX("kode %d", "code %d"), k);
             return;
             }
         switch (aId)
             {
-            case EResume: aText.Copy(_L("Lanjutkan game")); break;
-            case ESave: aText.Format(_L("Simpan state (slot %d)"), iSlot); break;
-            case ELoad: aText.Format(_L("Muat state (slot %d)"), iSlot);
-                        if (!HasState()) aText.Append(_L(" - kosong"));
+            case EResume: aText.Copy(TX("Lanjutkan game", "Resume game")); break;
+            case ESave: aText.Format(TX("Simpan state (slot %d)", "Save state (slot %d)"), iSlot); break;
+            case ELoad: aText.Format(TX("Muat state (slot %d)", "Load state (slot %d)"), iSlot);
+                        if (!HasState()) aText.Append(TX(" - kosong", " - empty"));
                         break;
-            case ESlot: aText.Format(_L("Slot state: %d"), iSlot); break;
+            case ESlot: aText.Format(TX("Slot state: %d", "State slot: %d"), iSlot); break;
             case EVideo: aText.Copy(_L("Video  >")); break;
             case EAudio: aText.Copy(_L("Audio  >")); break;
-            case EVolPreset: aText.Copy(_L("Tingkat suara: "));
-                aText.Append(gVol == 0 ? _L("Mati") : gVol == 10 ? _L("Kecil") : gVol == 25 ? _L("Sedang") :
-                             gVol == 50 ? _L("Tinggi") : _L("Manual"));
+            case EVolPreset: aText.Copy(TX("Tingkat suara: ", "Sound level: "));
+                aText.Append(gVol == 0 ? TX("Mati", "Off") : gVol == 10 ? TX("Kecil", "Low") : gVol == 25 ? TX("Sedang", "Medium") :
+                             gVol == 50 ? TX("Tinggi", "High") : _L("Manual"));
                 break;
             case EVol: aText.Format(_L("Volume: %d%%"), gVol); break;
             case EStretch: aText.Copy(gStretch ? _L("Time-stretch: ON") : _L("Time-stretch: OFF")); break;
-            case EExit: aText.Copy(_L("Keluar ke daftar game")); break;
+            case EExit: aText.Copy(TX("Keluar ke daftar game", "Exit to game list")); break;
             case ESkip: if (gSkip) aText.Format(_L("Frameskip: %d"), gSkip);
-                        else aText.Copy(_L("Frameskip: Mati"));
+                        else aText.Copy(TX("Frameskip: Mati", "Frameskip: Off"));
                         break;
             case EDrc: aText.Copy(gDrc ? _L("Dynarec: ON") : _L("Dynarec: OFF")); break;
             case EClock: { static const TInt c[] = { 0, 30, 40, 50, 70 };
                 if (gClock) aText.Format(_L("CPU Clock PSX: %d%%"), c[gClock]);
                 else aText.Copy(_L("CPU Clock PSX: Auto")); } break;
-            case EOrient: aText.Copy(_L("Orientasi: "));
-                aText.Append(gOrient == 0 ? _L("Auto") : gOrient == 1 ? _L("Potrait") : gOrient == 2 ? _L("Landscape") :
-                             gOrient == 3 ? _L("Landscape terbalik") : _L("Potrait terbalik"));
+            case EOrient: aText.Copy(TX("Orientasi: ", "Orientation: "));
+                aText.Append(gOrient == 0 ? _L("Auto") : gOrient == 1 ? TX("Potrait", "Portrait") : gOrient == 2 ? _L("Landscape") :
+                             gOrient == 3 ? TX("Landscape terbalik", "Landscape flipped") : TX("Potrait terbalik", "Portrait flipped"));
                 break;
-            case EOrientKey: aText.Copy(gOrientKey ? _L("Tombol Orientasi *: ON") : _L("Tombol Orientasi *: OFF")); break;
-            case EMap: aText.Copy(_L("Mapping Tombol  >")); break;
+            case EOrientKey: aText.Copy(gOrientKey ? TX("Tombol Orientasi *: ON", "Orientation key *: ON") : TX("Tombol Orientasi *: OFF", "Orientation key *: OFF")); break;
+            case EMap: aText.Copy(TX("Mapping Tombol  >", "Key mapping  >")); break;
             case EModel: aText.Copy(gUser[15] ? _L("Model: ") : _L("Model: Auto, "));
                 aText.Append(IsQwerty() ? _L("E72 (Qwerty)") : _L("N95 (Keypad)")); break;
-            case EMapReset: aText.Copy(_L("Kembalikan default")); break;
+            case ELang: aText.Copy(TX("Bahasa: Bahasa Indonesia", "Language: English")); break;
+            case EMapReset: aText.Copy(TX("Kembalikan default", "Restore defaults")); break;
             case EAutoSkip: aText.Copy(gAutoSkip ? _L("Frameskip Auto: ON") : _L("Frameskip Auto: OFF")); break;
             case EReverb: aText.Copy(gReverb ? _L("Reverb: ON") : _L("Reverb: OFF")); break;
-            case EInterp: aText.Copy(gInterp ? _L("Interpolasi suara: ON") : _L("Interpolasi suara: OFF")); break;
-            case EFpsShow: aText.Copy(gFps ? _L("Tampilkan FPS: ON") : _L("Tampilkan FPS: OFF")); break;
-            case EAspect: aText.Copy(gFull ? _L("Aspect Ratio: Layar penuh") : _L("Aspect Ratio: 4:3")); break;
-            default: aText.Copy(_L("<  Kembali")); break;
+            case EInterp: aText.Copy(gInterp ? TX("Interpolasi suara: ON", "Sound interpolation: ON") : TX("Interpolasi suara: OFF", "Sound interpolation: OFF")); break;
+            case EFpsShow: aText.Copy(gFps ? TX("Tampilkan FPS: ON", "Show FPS: ON") : TX("Tampilkan FPS: OFF", "Show FPS: OFF")); break;
+            case EAspect: aText.Copy(gFull ? TX("Aspect Ratio: Layar penuh", "Aspect Ratio: Full screen") : _L("Aspect Ratio: 4:3")); break;
+            default: aText.Copy(TX("<  Kembali", "<  Back")); break;
             }
         }
     void Mirror(TUint32* aBits)   // putar 180 derajat di tempat
@@ -482,7 +492,8 @@ private:
         {
         if (iPage != 3 || i == 0)
             return TRect(x + 4, y0 + i * rowh, x + pw - 4, y0 + i * rowh + rowh - 3);
-        TInt cx = x + 4 + ((i - 1) / 8) * colW, cy = y0 + ((i - 1) % 8 + 1) * rowh;
+        TInt left = (pw - 8) * 45 / 100, cx = x + 4 + (i > 8 ? left : 0), cy = y0 + ((i - 1) % 8 + 1) * rowh;
+        colW = i > 8 ? pw - 8 - left : left;
         return TRect(cx, cy, cx + colW - 3, cy + rowh - 3);
         }
     void RenderMenu()
@@ -492,7 +503,7 @@ private:
         TInt total = rowh * rows, pw = gW * (iPage == 3 ? 97 : 90) / 100, x = (gW - pw) / 2;
         TInt y0 = Max(SC(34) + 2, (gH - total - SC(78)) / 2 + SC(34));
         TInt colW = (pw - 8) / cols;
-        if (iPage == 3 && !iNote.Length()) iNote.Copy(_L("Pilih aksi, lalu tekan OK"));
+        if (iPage == 3 && !iNote.Length()) iNote.Copy(TX("Pilih aksi, lalu tekan OK", "Pick an action, press OK"));
         TRect note;
         if (iNote.Length())
             {
@@ -522,7 +533,7 @@ private:
         gc.SetPenStyle(CGraphicsContext::ESolidPen);
         TInt asc = iFont->AscentInPixels();
         gc.SetPenColor(TRgb(200, 210, 255));
-        const TDesC& title = iPage == 0 ? _L("Menu") : iPage == 1 ? _L("Video") : iPage == 2 ? _L("Audio") : _L("Atur tombol fisik");
+        const TDesC& title = iPage == 0 ? _L("Menu") : iPage == 1 ? _L("Video") : iPage == 2 ? _L("Audio") : TX("Atur tombol fisik", "Physical keys");
         gc.DrawText(title, TRect(x, y0 - SC(34) + 1, x + pw, y0 - 1), (SC(34) - 2 + asc) / 2 - 1, CGraphicsContext::ECenter);
         gc.SetPenColor(KRgbWhite);
         CFont* f = iPage == 3 ? iTiny : iFont;   // dua kolom: huruf lebih kecil
@@ -560,7 +571,7 @@ private:
         }
     void MakeFps()   // teks putih di atas hitam = peta ketebalan huruf (bitmap menu tak terpakai saat main)
         {
-        TBuf<40> t; t.Format(_L("FPS %d  (gambar %d)"), iShownFps, iShownDrawn);
+        TBuf<40> t; t.Format(TX("FPS %d  (gambar %d)", "FPS %d  (drawn %d)"), iShownFps, iShownDrawn);
         CFbsBitGc& gc = *iMenuGc;
         iFpsW = Min(iFont->TextWidthInPixels(t) + 12, gW - 8);
         gc.UseFont(iFont);
