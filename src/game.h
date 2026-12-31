@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include "libretro.h"
 
-static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 2; static TBool gChanged; static TBool gFlip; static TUint32 gPad; static TBool gXrgb;
+static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 2; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb;
 static bool EnvCb(unsigned cmd, void* data)
     {
     switch (cmd)
@@ -30,6 +30,7 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     if (!d || !gOut || !w || !h) return;
     TInt dw = gW, dh = gW * 3 / 4;              // pas 4:3 di layar
     if (dh > gH) { dh = gH; dw = gH * 4 / 3; }
+    if (gFull) { dw = gW; dh = gH; }
     TInt ox = (gW - dw) / 2, oy = (gH - dh) / 2, du = (w << 16) / dw;
     for (TInt y = 0; y < dh; y++)
         {
@@ -45,8 +46,29 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
             }
         }
     }
+extern "C" {
+int npsx_audio_open(int rate); void npsx_audio_close();
+void npsx_audio_write(const void* data, int bytes); void npsx_audio_set_stretch(int on);
+}
+static TInt gVol = 50; static TBool gStretch = ETrue; static TInt gGain = 256;   // gain 8.8
 static void AudioCb(int16_t, int16_t) {}
-static size_t AudioBatchCb(const int16_t*, size_t n) { return n; }
+// volume + limiter sama seperti NPSX E6: puncak tidak pernah dipotong
+static size_t AudioBatchCb(const int16_t* d, size_t frames)
+    {
+    static int16_t out[2048];
+    for (size_t done = 0; done < frames; )
+        {
+        TInt part = Min(TInt(frames - done), 1024), samples = part * 2, peak = 1;
+        const int16_t* in = d + done * 2;
+        for (TInt i = 0; i < samples; i++) peak = Max(peak, Abs(TInt(in[i])));
+        TInt target = Min((32500 * 256) / peak, gVol * 256 / 100);
+        gGain = target < gGain ? target : gGain + (target - gGain + 15) / 16;
+        for (TInt i = 0; i < samples; i++) out[i] = int16_t((in[i] * gGain) >> 8);
+        npsx_audio_write(out, samples * 2);
+        done += part;
+        }
+    return frames;
+    }
 static void PollCb() {}
 static int16_t InputCb(unsigned port, unsigned dev, unsigned, unsigned id)
     { return (!port && dev == RETRO_DEVICE_JOYPAD && id < 16) ? (gPad >> id) & 1 : 0; }
@@ -63,6 +85,14 @@ public:
         gW = Size().iWidth; gH = Size().iHeight;
         gStride = CFbsBitmap::ScanLineLength(gW, EColor16MU) / 4;
         iBmp->LockHeap(); memset(iBmp->DataAddress(), 0, gStride * gH * 4); iBmp->UnlockHeap();
+        iSlot = 1;
+        iMenuBmp = new (ELeave) CFbsBitmap;
+        User::LeaveIfError(iMenuBmp->Create(Size(), EColor16MU));
+        iMenuDev = CFbsBitmapDevice::NewL(iMenuBmp);
+        User::LeaveIfError(iMenuDev->CreateContext(iMenuGc));
+        TFontSpec spec(_L("Nokia Sans S60"), 16);
+        spec.iFontStyle.SetStrokeWeight(EStrokeWeightBold);
+        User::LeaveIfError(iCoeEnv->ScreenDevice()->GetNearestFontInPixels(iFont, spec));
         TBuf8<KMaxFileName + 1> path;
         for (TInt i = 0; i < aPath.Length(); i++) path.Append(aPath[i]);   // nama ASCII
         retro_set_environment(EnvCb); retro_set_video_refresh(VideoCb);
@@ -73,6 +103,12 @@ public:
         retro_game_info gi = { (const char*)path.PtrZ(), NULL, 0, NULL };
         if (!retro_load_game(&gi)) return EFalse;   // tanpa leave
         iLoaded = ETrue;
+        retro_system_av_info av;
+        retro_get_system_av_info(&av);
+        iFrameUs = TInt(1000000.0 / (av.timing.fps > 1 ? av.timing.fps : 60.0));
+        iDueUs = 0; iLastMs = User::NTickCount();
+        npsx_audio_set_stretch(gStretch);
+        npsx_audio_open(TInt(av.timing.sample_rate));
         ActivateL();
         iIdle = CIdle::NewL(CActive::EPriorityIdle);
         iIdle->Start(TCallBack(Step, this));
@@ -81,9 +117,12 @@ public:
     ~CGame()
         {
         delete iIdle;
+        npsx_audio_close();
         if (iLoaded) retro_unload_game();
         if (iInit) retro_deinit();
         gOut = NULL; delete iBmp;
+        delete iMenuGc; delete iMenuDev; delete iMenuBmp;
+        if (iFont) iCoeEnv->ScreenDevice()->ReleaseFont(iFont);
         }
     TKeyResponse OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         {
@@ -91,31 +130,39 @@ public:
         TBool menuKey = s == EStdKeyBackspace || s == EStdKeyDevice0 || s == EStdKeyDevice1;
         if (iMenu)
             {
+            if (gFlip)   // layar terbalik: arah ikut dibalik
+                {
+                if (s == EStdKeyUpArrow) s = EStdKeyDownArrow;
+                else if (s == EStdKeyDownArrow) s = EStdKeyUpArrow;
+                else if (s == EStdKeyLeftArrow) s = EStdKeyRightArrow;
+                else if (s == EStdKeyRightArrow) s = EStdKeyLeftArrow;
+                }
+            TBool ok = s == EStdKeyDevice3 || s == EStdKeyEnter;
             if (aType == EEventKeyDown)
                 {
-                iNote = KNullDesC;
-                if (s == EStdKeyUpArrow) iSel = (iSel + 4) % 5;
-                else if (s == EStdKeyDownArrow) iSel = (iSel + 1) % 5;
-                else if (menuKey) Resume();
-                else if (s == EStdKeyDevice3 || s == EStdKeyEnter) iArmed = ETrue;
-                DrawNow();
+                iNote.Zero();
+                TInt n = Count();
+                if (s == EStdKeyUpArrow) iSel = (iSel + n - 1) % n;
+                else if (s == EStdKeyDownArrow) iSel = (iSel + 1) % n;
+                else if (s == EStdKeyLeftArrow) Change(-1);
+                else if (s == EStdKeyRightArrow) Change(1);
+                else if (menuKey) Back();
+                else if (ok) iArmed = ETrue;
                 }
             // aksi saat tombol dilepas, supaya tidak tembus ke layar library
-            else if (aType == EEventKeyUp && iArmed && (s == EStdKeyDevice3 || s == EStdKeyEnter))
+            else if (aType == EEventKeyUp && iArmed && ok)
                 {
                 iArmed = EFalse;
-                if (iSel == 0) Resume();
-                else if (iSel == 1) iNote.Copy(State(ETrue) ? _L("State disimpan") : _L("Gagal menyimpan"));
-                else if (iSel == 2) iNote.Copy(State(EFalse) ? _L("State dimuat") : _L("Gagal memuat"));
-                else if (iSel == 3) { gSkip = (gSkip + 1) % 5; gChanged = ETrue; }
-                else { iQuit = ETrue; Resume(); }
-                DrawNow();
+                Activate();
                 }
+            else return EKeyWasConsumed;
+            if (iMenu) RenderMenu();
+            DrawNow();
             return EKeyWasConsumed;
             }
         if (menuKey)
             {
-            if (aType == EEventKeyDown) { Log(_L8("menu: buka")); iMenu = ETrue; iSel = 0; gPad = 0; DrawNow(); Log(_L8("menu: tampil")); }
+            if (aType == EEventKeyDown) { Log(_L8("menu: buka")); iMenu = ETrue; iPage = 0; iSel = 0; iArmed = EFalse; iNote.Zero(); gPad = 0; RenderMenu(); DrawNow(); Log(_L8("menu: tampil")); }
             return EKeyWasConsumed;
             }
         static const TInt map[][2] = {
@@ -136,17 +183,155 @@ public:
         return EKeyWasConsumed;
         }
 private:
+    enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EVolPreset, EVol, EStretch, EBack };
+    TInt Count() const { return iPage == 0 ? 7 : iPage == 1 ? 3 : 4; }
+    TInt IdAt(TInt i) const
+        {
+        if (iPage == 0) return i;
+        if (i == Count() - 1) return EBack;
+        return (iPage == 1 ? ESkip : EVolPreset) + i;
+        }
+    TInt Id() const { return IdAt(iSel); }
     void Resume()
         {
         iMenu = EFalse;
+        iBmp->LockHeap(); memset(iBmp->DataAddress(), 0, gStride * gH * 4); iBmp->UnlockHeap();
         if (!iIdle->IsActive()) iIdle->Start(TCallBack(Step, this));
+        }
+    void Back()
+        {
+        if (iPage) { iSel = iPage == 1 ? EVideo : EAudio; iPage = 0; }
+        else Resume();
+        }
+    void Change(TInt aDir)
+        {
+        TInt id = Id();
+        if (id == ESlot) iSlot = (iSlot - 1 + aDir + 5) % 5 + 1;
+        else if (id == ESkip) { gSkip = (gSkip + aDir + 5) % 5; gChanged = ETrue; }
+        else if (id == EAspect) gFull = !gFull;
+        else if (id == EStretch) { gStretch = !gStretch; npsx_audio_set_stretch(gStretch); }
+        else if (id == EVolPreset)   // Kecil 10% - Sedang 25% - Tinggi 50%
+            {
+            if (aDir > 0) gVol = gVol < 10 ? 10 : gVol < 25 ? 25 : gVol < 50 ? 50 : 10;
+            else gVol = gVol > 50 ? 50 : gVol > 25 ? 25 : gVol > 10 ? 10 : 50;
+            }
+        else if (id == EVol)
+            {
+            if (aDir > 0) gVol = gVol >= 400 ? 0 : gVol < 10 ? gVol + 1 : (gVol / 5 + 1) * 5;
+            else gVol = gVol <= 0 ? 400 : gVol <= 10 ? gVol - 1 : ((gVol + 4) / 5 - 1) * 5;
+            }
+        }
+    void Activate()
+        {
+        switch (Id())
+            {
+            case EResume: Resume(); break;
+            case ESave: iNote.Copy(State(ETrue) ? _L("State disimpan") : _L("Gagal menyimpan")); break;
+            case ELoad: iNote.Copy(State(EFalse) ? _L("State dimuat") : _L("Gagal memuat")); break;
+            case EVideo: iPage = 1; iSel = 0; break;
+            case EAudio: iPage = 2; iSel = 0; break;
+            case EExit: iQuit = ETrue; Resume(); break;
+            case EBack: Back(); break;
+            default: Change(1); break;
+            }
+        }
+    TBool HasState() const
+        {
+        TFileName p(_L("E:\\PS1\\saves\\"));
+        p.Append(iName); p.AppendFormat(_L(".st%d"), iSlot);
+        TEntry e;
+        return iCoeEnv->FsSession().Entry(p, e) == KErrNone;
+        }
+    void Label(TInt aId, TDes& aText) const
+        {
+        switch (aId)
+            {
+            case EResume: aText.Copy(_L("Lanjutkan game")); break;
+            case ESave: aText.Format(_L("Simpan state (slot %d)"), iSlot); break;
+            case ELoad: aText.Format(_L("Muat state (slot %d)"), iSlot);
+                        if (!HasState()) aText.Append(_L(" - kosong"));
+                        break;
+            case ESlot: aText.Format(_L("Slot state: %d"), iSlot); break;
+            case EVideo: aText.Copy(_L("Video  >")); break;
+            case EAudio: aText.Copy(_L("Audio  >")); break;
+            case EVolPreset: aText.Copy(_L("Tingkat suara: "));
+                aText.Append(gVol == 0 ? _L("Mati") : gVol == 10 ? _L("Kecil") : gVol == 25 ? _L("Sedang") :
+                             gVol == 50 ? _L("Tinggi") : _L("Manual"));
+                break;
+            case EVol: aText.Format(_L("Volume: %d%%"), gVol); break;
+            case EStretch: aText.Copy(gStretch ? _L("Time-stretch: ON") : _L("Time-stretch: OFF")); break;
+            case EExit: aText.Copy(_L("Keluar ke daftar game")); break;
+            case ESkip: if (gSkip) aText.Format(_L("Frameskip: %d"), gSkip);
+                        else aText.Copy(_L("Frameskip: Mati"));
+                        break;
+            case EAspect: aText.Copy(gFull ? _L("Aspect Ratio: Layar penuh") : _L("Aspect Ratio: 4:3")); break;
+            default: aText.Copy(_L("<  Kembali")); break;
+            }
+        }
+    void Mirror(TUint32* aBits)   // putar 180 derajat di tempat
+        {
+        for (TInt i = 0, j = gStride * gH - 1; i < j; i++, j--)
+            { TUint32 t = aBits[i]; aBits[i] = aBits[j]; aBits[j] = t; }
+        }
+    // Gaya menu NPSX E6: game digelapkan, panel membulat, baris pilihan biru
+    void RenderMenu()
+        {
+        iBmp->LockHeap();
+        const TUint32* src = iBmp->DataAddress();
+        TUint32* dst = iMenuBmp->DataAddress();
+        TInt total = gStride * gH;
+        for (TInt i = 0; i < total; i++)
+            {
+            TUint32 c = src[gFlip ? total - 1 - i : i];
+            dst[i] = ((c >> 2) & 0x3F3F3F) + ((c >> 4) & 0x0F0F0F);
+            }
+        iBmp->UnlockHeap();
+        CFbsBitGc& gc = *iMenuGc;
+        TInt n = Count();
+        TInt rh = Min((gH - 72) / n, 36);
+        TInt pw = gW * 9 / 10, x = (gW - pw) / 2;
+        TInt y0 = Max(32, (gH - rh * n - 72) / 2 + 32);
+        gc.UseFont(iFont);
+        gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
+        gc.SetBrushColor(TRgb(28, 30, 38));
+        gc.SetPenColor(TRgb(120, 120, 130));
+        gc.DrawRoundRect(TRect(x, y0 - 30, x + pw, y0 + rh * n + 6), TSize(10, 10));
+        TInt asc = iFont->AscentInPixels();
+        gc.SetPenColor(TRgb(200, 210, 255));
+        gc.DrawText(iPage == 0 ? _L("Menu") : iPage == 1 ? _L("Video") : _L("Audio"), TRect(x + 4, y0 - 27, x + pw - 4, y0 - 5),
+                    (22 + asc) / 2 - 1, CGraphicsContext::ECenter);
+        for (TInt i = 0; i < n; i++)
+            {
+            TRect r(x + 6, y0 + i * rh, x + pw - 6, y0 + i * rh + rh - 3);
+            TRgb fill = i == iSel ? TRgb(60, 90, 170) : TRgb(44, 46, 58);
+            gc.SetBrushColor(fill);
+            gc.SetPenColor(i == iSel ? TRgb(255, 255, 255) : TRgb(70, 72, 84));
+            gc.DrawRoundRect(r, TSize(8, 8));
+            TBuf<48> t;
+            Label(IdAt(i), t);
+            gc.SetPenColor(KRgbWhite);
+            TRect in(r); in.Shrink(8, 2);
+            gc.DrawText(t, in, (in.Height() + asc) / 2 - 1, CGraphicsContext::ELeft);
+            }
+        if (iNote.Length())
+            {
+            TInt w = iFont->TextWidthInPixels(iNote) + 24;
+            TRect r((gW - w) / 2, gH - 32, (gW + w) / 2, gH - 6);
+            gc.SetBrushColor(TRgb(36, 110, 62));
+            gc.SetPenColor(KRgbWhite);
+            gc.DrawRoundRect(r, TSize(9, 9));
+            r.Shrink(3, 2);
+            gc.DrawText(iNote, r, (r.Height() + asc) / 2 - 1, CGraphicsContext::ECenter);
+            }
+        gc.DiscardFont();
+        if (gFlip) { iMenuBmp->LockHeap(); Mirror(iMenuBmp->DataAddress()); iMenuBmp->UnlockHeap(); }
         }
     TBool State(TBool aSave)
         {
         iCoeEnv->FsSession().MkDirAll(_L("E:\\PS1\\saves\\"));
         TBuf8<128> path(_L8("E:\\PS1\\saves\\"));
         for (TInt i = 0; i < iName.Length(); i++) path.Append(iName[i]);
-        path.Append(_L8(".st1"));
+        path.AppendFormat(_L8(".st%d"), iSlot);
         size_t n = retro_serialize_size();
         void* buf = User::Alloc(n);
         FILE* f = buf ? fopen((const char*)path.PtrZ(), aSave ? "wb" : "rb") : NULL;
@@ -165,6 +350,13 @@ private:
         CGame* g = static_cast<CGame*>(aSelf);
         if (g->iQuit) { TCallBack cb = g->iDoneCb; cb.CallBack(); return 0; }
         if (g->iMenu) return 0;   // objek ini dihapus
+        // jaga kecepatan asli PSX: tunggu bila emulasi terlalu cepat
+        TUint32 now = User::NTickCount();
+        g->iDueUs -= TInt(now - g->iLastMs) * 1000;
+        g->iLastMs = now;
+        if (g->iDueUs < -100000) g->iDueUs = 0;   // tertinggal jauh (menu/lambat): jangan dikejar
+        if (g->iDueUs > 1000) User::After(g->iDueUs);
+        g->iDueUs += g->iFrameUs;
         g->iBmp->LockHeap(); gOut = g->iBmp->DataAddress();
         retro_run();
         g->iBmp->UnlockHeap();
@@ -175,29 +367,9 @@ private:
         }
     void Draw(const TRect&) const
         {
-        CWindowGc& gc = SystemGc();
-        gc.BitBlt(TPoint(0, 0), iBmp);
-        if (!iMenu) return;
-        TInt w = 220, h = 5 * 28 + 44;
-        TPoint o((Size().iWidth - w) / 2, (Size().iHeight - h) / 2);
-        gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
-        gc.SetBrushColor(TRgb(20, 30, 45));
-        gc.SetPenColor(TRgb(180, 200, 220));
-        gc.DrawRect(TRect(o, TSize(w, h)));
-        gc.UseFont(iCoeEnv->NormalFont());
-        TBuf<24> skip; skip.Format(_L("Frameskip: %d"), gSkip);
-        for (TInt i = 0; i < 5; i++)
-            {
-            TPtrC t(i == 0 ? _L("Lanjutkan") : i == 1 ? _L("Simpan state") : i == 2 ? _L("Muat state") : _L("Keluar"));
-            if (i == 3) t.Set(skip);
-            gc.SetBrushColor(i == iSel ? TRgb(60, 100, 140) : TRgb(20, 30, 45));
-            gc.SetPenColor(KRgbWhite);
-            gc.DrawText(t, TRect(TPoint(o.iX + 8, o.iY + 8 + i * 28), TSize(w - 16, 26)), 20, CGraphicsContext::ECenter);
-            }
-        gc.SetBrushColor(TRgb(20, 30, 45));
-        gc.DrawText(iNote, TRect(TPoint(o.iX + 8, o.iY + 152), TSize(w - 16, 26)), 20, CGraphicsContext::ECenter);
-        gc.DiscardFont();
+        SystemGc().BitBlt(TPoint(0, 0), iMenu ? iMenuBmp : iBmp);
         }
-    CFbsBitmap* iBmp; CIdle* iIdle; TCallBack iDoneCb; TBool iQuit, iInit, iLoaded, iMenu, iArmed; TInt iSel;
+    CFbsBitmap* iBmp; CIdle* iIdle; TCallBack iDoneCb; TBool iQuit, iInit, iLoaded, iMenu, iArmed; TInt iSel, iPage, iSlot, iFrameUs, iDueUs; TUint32 iLastMs;
+    CFbsBitmap* iMenuBmp; CFbsBitmapDevice* iMenuDev; CFbsBitGc* iMenuGc; CFont* iFont;
     TBuf<80> iName; TBuf<24> iNote;
     };
