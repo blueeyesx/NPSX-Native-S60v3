@@ -251,35 +251,41 @@ private:
             {
             const TDesC& name = (*list)[i].iName;
             TBuf8<128> f8; f8.Copy(name.Left(128)); Log(f8);   // dicatat SEBELUM diproses
-            TParsePtrC p(name);
-            TPtrC ext = p.Ext();
+            // tanpa TParsePtrC / TEntry, dan path disimpan di anggota kelas (bukan di stack)
+            TInt dot = name.LocateReverse('.');
+            if (dot <= 0) continue;
+            TPtrC ext(name.Mid(dot)), stem(name.Left(dot));
             if (ext.CompareF(_L(".cue")) && ext.CompareF(_L(".iso")) && ext.CompareF(_L(".img")) &&
                 ext.CompareF(_L(".chd")) && ext.CompareF(_L(".pbp")) && ext.CompareF(_L(".bin"))) continue;
-            if (p.Name().Left(4).CompareF(_L("scph")) == 0) continue;   // BIOS, bukan game
-            TFileName base(aDir); base.Append(p.Name());
+            if (stem.Left(4).CompareF(_L("scph")) == 0) continue;   // BIOS, bukan game
+            Log(_L8("ekstensi ok"));
+            if (aDir.Length() + name.Length() + 8 > KMaxFileName) continue;
+            iBase.Copy(aDir); iBase.Append(stem);
+            Log(_L8("path ok"));
             if (!ext.CompareF(_L(".bin")))
                 {
-                TFileName cue(base); cue.Append(_L(".cue"));
-                TEntry e;
-                if (aFs.Entry(cue, e) == KErrNone) continue;
+                iTmp.Copy(iBase); iTmp.Append(_L(".cue"));
+                TUint att;
+                if (aFs.Att(iTmp, att) == KErrNone) continue;
                 }
+            Log(_L8("cek cue ok"));
             Log(_L8("alokasi TGame"));
             TGame* g = new (ELeave) TGame;
             Log(_L8("alokasi ok"));
             CleanupStack::PushL(g);
             g->iPath = aDir; g->iPath.Append(name);
-            g->iTitle = p.Name().Left(80);
+            g->iTitle = stem.Left(80);
             TBuf8<256> n8; n8.Copy(name.Left(256)); Log(n8);   // game yang sedang dimuat
             TBool ok = EFalse;
             Log(_L8("cek cover"));
             const TText* const exts[] = { _S(".jpg"), _S(".png"), _S(".jpeg") };
             for (TInt k = 0; k < 3 && !ok; k++)
                 {
-                TFileName c(base); c.Append(TPtrC(exts[k]));
+                iTmp.Copy(iBase); iTmp.Append(TPtrC(exts[k]));
                 Log(k == 0 ? _L8("cari .jpg") : k == 1 ? _L8("cari .png") : _L8("cari .jpeg"));
-                TEntry ce;
-                if (aFs.Entry(c, ce) != KErrNone) continue;   // tidak ada: jangan sampai leave
-                TRAPD(err, LoadCoverL(aFs, c, g->iArt));
+                TUint att;
+                if (aFs.Att(iTmp, att) != KErrNone) continue;   // tidak ada: jangan sampai leave
+                TRAPD(err, LoadCoverL(aFs, iTmp, g->iArt));
                 ok = (err == KErrNone);
                 }
             Log(ok ? _L8("cover ok") : _L8("buat gambar pengganti"));
@@ -558,6 +564,7 @@ private:
     CFbsBitmap* iBack; CFbsBitmapDevice* iDev; CFbsBitGc* iGc;
     CFont* iSmall; CFont* iBig; CFont* iTiny; CPeriodic* iTick;
     RPointerArray<TGame> iGames;
+    TFileName iBase, iTmp;
     TReal iPos, iTarget; TInt iOrient; TUint32 iLast;
     };
 
@@ -617,4 +624,4 @@ class CNpsxApp : public CAknApplication
     CApaDocument* CreateDocumentL() { return new (ELeave) CNpsxDoc(*this); }
     };
 static CApaApplication* NewApp() { return new CNpsxApp; }
-GLDEF_C TInt E32Main() { Log(_L8("mulai - build v4"), ETrue); return EikStart::RunApplication(NewApp); }
+GLDEF_C TInt E32Main() { Log(_L8("mulai - build v5"), ETrue); return EikStart::RunApplication(NewApp); }
