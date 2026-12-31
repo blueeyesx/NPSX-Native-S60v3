@@ -1,3 +1,4 @@
+#include <hal.h>
 // Layar game: host libretro tanpa Qt. Tahap 2: gambar + tombol fisik (belum ada suara).
 #include <stdint.h>
 #include <string.h>
@@ -15,7 +16,14 @@ static TBool gAutoSkip = ETrue, gFps = ETrue; static TInt gDrawn;
 static TInt gUser[16];   // tombol pengganti per id libretro, 0 = bawaan
 static const TInt KBtn[14] = { 4,5,6,7, 0,8,1,9, 10,12,11,13, 2,3 };
 static const char* const KBtnName[14] = { "Atas","Bawah","Kiri","Kanan","X Silang","O Bulat","Kotak","Segitiga","L1","L2","R1","R2","Select","Start" };
-static const char* const KBtnDef[14] = { "Atas","Bawah","Kiri","Kanan","Tengah","P","K","O","U","J","I","M","Shift","Spasi" };
+// teks tombol bawaan (urutan sama dengan KBtnName): keypad (N95) dan QWERTY (E72)
+static const char* const KDefPad[14] = { "Atas","Bawah","Kiri","Kanan","Tengah","4","5","1","7","0","9","8","Call","SK Kiri" };
+static const char* const KDefQw[14] = { "Atas/T","Bawah/B","Kiri/F","Kanan/H","Tengah","Q/P","A/I","W/O","S/K","Z/,","D/L","X/.","E/Enter","Spasi/SKi" };
+static TBool IsQwerty()
+    {
+    TInt k = 0;
+    return HAL::Get(HALData::EKeyboard, k) == KErrNone && (k & HALData::EKeyboard_Full);
+    }
 static void KeyFile(TBool aSave)
     {
     RFs& fs = CEikonEnv::Static()->FsSession(); RFile f;
@@ -194,7 +202,7 @@ public:
     TKeyResponse OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         {
         TInt s = aKey.iScanCode;
-        TBool menuKey = s == EStdKeyBackspace || s == EStdKeyDevice0 || s == EStdKeyDevice1;
+        TBool menuKey = s == EStdKeyBackspace || s == EStdKeyDevice1;   // softkey kiri = Start
         if (iWait)   // menunggu tombol baru untuk mapping
             {
             if (aType == EEventKeyDown)
@@ -230,7 +238,9 @@ public:
                 else if (s == EStdKeyRightArrow) s = EStdKeyLeftArrow;
                 }
             TBool ok = s == EStdKeyDevice3 || s == EStdKeyEnter;
-            if (aType == EEventKeyDown)
+            // navigasi memakai EEventKey supaya berulang selama ditahan
+            TBool arrow = s == EStdKeyUpArrow || s == EStdKeyDownArrow || s == EStdKeyLeftArrow || s == EStdKeyRightArrow;
+            if (arrow ? aType == EEventKey : aType == EEventKeyDown)
                 {
                 iNote.Zero();
                 TInt n = Count();
@@ -267,13 +277,20 @@ public:
                 else if (aType == EEventKeyUp) gPad &= ~(1 << id);
                 return EKeyWasConsumed;
                 }
-        static const TInt map[][2] = {
-            {EStdKeyUpArrow,4},{EStdKeyDownArrow,5},{EStdKeyLeftArrow,6},{EStdKeyRightArrow,7},
-            {EStdKeyDevice3,0},{EStdKeyEnter,0},{'L',0},{'Z',0},{'8',0},{'P',8},{'X',8},{'9',8},
-            {'K',1},{'A',1},{'7',1},{'O',9},{'S',9},{'5',9},{'U',10},{'Q',10},{'4',10},
-            {'J',12},{'1',12},{'I',11},{'W',11},{'6',11},{'M',13},{'2',13},{'3',13},
-            {EStdKeySpace,3},{'0',3},{EStdKeyLeftShift,2},{EStdKeyRightShift,2},{EStdKeyHash,2}};
-        for (TUint i = 0; i < sizeof(map) / sizeof(map[0]); i++)
+        // {kode tombol, id libretro}
+        static const TInt pad[][2] = {
+            {EStdKeyUpArrow,4},{EStdKeyDownArrow,5},{EStdKeyLeftArrow,6},{EStdKeyRightArrow,7},{EStdKeyDevice3,0},
+            {'4',8},{'5',1},{'1',9},{'7',10},{'0',12},{'9',11},{'8',13},{EStdKeyDevice0,3},{EStdKeyYes,2}};
+        static const TInt qw[][2] = {
+            {EStdKeyUpArrow,4},{'T',4},{'2',4},{EStdKeyDownArrow,5},{'B',5},{'8',5},
+            {EStdKeyLeftArrow,6},{'F',6},{'4',6},{EStdKeyRightArrow,7},{'H',7},{'6',7},{EStdKeyDevice3,0},
+            {'Q',8},{'P',8},{'A',1},{'I',1},{'W',9},{'O',9},{'S',10},{'K',10},
+            {'Z',12},{EStdKeyComma,12},{',',12},{'D',11},{'L',11},{'X',13},{EStdKeyFullStop,13},{'.',13},
+            {EStdKeyDevice0,3},{EStdKeySpace,3},{EStdKeyYes,2},{'E',2},{EStdKeyEnter,2}};
+        const TBool q = IsQwerty();
+        const TInt (*map)[2] = q ? qw : pad;
+        const TUint count = q ? sizeof(qw) / sizeof(qw[0]) : sizeof(pad) / sizeof(pad[0]);
+        for (TUint i = 0; i < count; i++)
             if (map[i][0] == s && !gUser[map[i][1]])
                 {
                 TInt id = map[i][1];
@@ -371,7 +388,7 @@ private:
         if (aId >= 100)
             {
             TInt b = aId - 100, k = gUser[KBtn[b]];
-            TBuf<12> n, d; n.Copy(TPtrC8((const TUint8*)KBtnName[b])); d.Copy(TPtrC8((const TUint8*)KBtnDef[b]));
+            TBuf<12> n, d; n.Copy(TPtrC8((const TUint8*)KBtnName[b])); d.Copy(TPtrC8((const TUint8*)(IsQwerty() ? KDefQw[b] : KDefPad[b])));
             aText.Format(_L("%S: "), &n);
             if (!k) aText.Append(d);
             else if (k > 32 && k < 127) aText.Append(TChar(k));
