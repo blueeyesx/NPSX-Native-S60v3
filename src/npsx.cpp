@@ -93,8 +93,6 @@ static void Resample(CFbsBitmap& aBmp, TUint32* aOut)
 
 static void LoadCoverL(RFs& aFs, const TDesC& aFile, TUint32* aOut)
     {
-    TEntry entry;
-    User::LeaveIfError(aFs.Entry(aFile, entry));
     Log(_L8("cover: buka decoder"));
     CImageDecoder* dec = CImageDecoder::FileNewL(aFs, aFile);
     CleanupStack::PushL(dec);
@@ -166,6 +164,7 @@ public:
         }
     TKeyResponse OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         {
+        if (iGame) return iGame->OfferKeyEventL(aKey, aType);
         if (aType != EEventKey || !iReady) return EKeyWasNotConsumed;
         TInt n = iGames.Count();
         if (aKey.iScanCode == EStdKeyDevice0 || aKey.iScanCode == EStdKeyDevice1)
@@ -211,8 +210,9 @@ private:
         {
         iTick->Cancel();
         CGame* g = new (ELeave) CGame;
-        TRAPD(err, g->ConstructL(Rect(), iGames[aIndex]->iPath, iFlip, TCallBack(Done, this)); Ui()->AddToStackL(g, ECoeStackPriorityDefault + 1));
-        if (err != KErrNone)
+        TBool ok = EFalse;
+        TRAPD(err, ok = g->ConstructL(Rect(), iGames[aIndex]->iPath, iFlip, TCallBack(Done, this)));
+        if (err != KErrNone || !ok)
             {
             delete g;
             CAknInformationNote* note = new (ELeave) CAknInformationNote;
@@ -224,13 +224,13 @@ private:
     static TInt Done(TAny* aSelf)
         {
         CFlow& f = *static_cast<CFlow*>(aSelf);
-        f.Ui()->RemoveFromStack(f.iGame);
         delete f.iGame; f.iGame = NULL;
         f.DrawNow();
         return 0;
         }
     void Quit()
         {
+        Log(_L8("keluar dari library"));
         iTick->Cancel();
         static_cast<CAknAppUi*>(CEikonEnv::Static()->EikAppUi())->RunAppShutter();
         }
@@ -265,6 +265,8 @@ private:
             for (TInt k = 0; k < 3 && !ok; k++)
                 {
                 TFileName c(base); c.Append(TPtrC(exts[k]));
+                TEntry ce;
+                if (aFs.Entry(c, ce) != KErrNone) continue;   // tidak ada: jangan sampai leave
                 TRAPD(err, LoadCoverL(aFs, c, g->iArt));
                 ok = (err == KErrNone);
                 }

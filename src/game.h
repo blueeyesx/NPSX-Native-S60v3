@@ -54,7 +54,7 @@ static int16_t InputCb(unsigned port, unsigned dev, unsigned, unsigned id)
 class CGame : public CCoeControl
     {
 public:
-    void ConstructL(const TRect& aRect, const TDesC& aPath, TBool aFlip, TCallBack aDone)
+    TBool ConstructL(const TRect& aRect, const TDesC& aPath, TBool aFlip, TCallBack aDone)
         {
         iDoneCb = aDone; gFlip = aFlip; gPad = 0; gXrgb = EFalse;
         CreateWindowL(); SetRect(aRect);
@@ -71,11 +71,12 @@ public:
         retro_init(); iInit = ETrue;
         iName.Copy(TParsePtrC(aPath).Name().Left(80));
         retro_game_info gi = { (const char*)path.PtrZ(), NULL, 0, NULL };
-        if (!retro_load_game(&gi)) User::Leave(KErrCorrupt);
+        if (!retro_load_game(&gi)) return EFalse;   // tanpa leave
         iLoaded = ETrue;
         ActivateL();
         iIdle = CIdle::NewL(CActive::EPriorityIdle);
         iIdle->Start(TCallBack(Step, this));
+        return ETrue;
         }
     ~CGame()
         {
@@ -114,7 +115,7 @@ public:
             }
         if (menuKey)
             {
-            if (aType == EEventKeyDown) { iMenu = ETrue; iSel = 0; gPad = 0; DrawNow(); }
+            if (aType == EEventKeyDown) { Log(_L8("menu: buka")); iMenu = ETrue; iSel = 0; gPad = 0; DrawNow(); Log(_L8("menu: tampil")); }
             return EKeyWasConsumed;
             }
         static const TInt map[][2] = {
