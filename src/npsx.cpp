@@ -146,7 +146,9 @@ public:
         _LIT(KE, "E:\\PS1\\"); _LIT(KF, "F:\\PS1\\"); _LIT(KC, "C:\\Data\\PS1\\");
         ScanDirL(fs, KE); ScanDirL(fs, KF); ScanDirL(fs, KC);
         iReady = ETrue;
+        Log(_L8("gambar daftar"));
         Render();
+        Log(_L8("daftar tampil"));
         }
     void ScanGagal() { iReady = ETrue; Render(); }
     void SizeChanged()
@@ -261,7 +263,9 @@ private:
                 TRAPD(err, LoadCoverL(aFs, c, g->iArt));
                 ok = (err == KErrNone);
                 }
+            Log(ok ? _L8("cover ok") : _L8("buat gambar pengganti"));
             if (!ok) PlaceholderL(*g);
+            Log(_L8("gambar siap"));
             iGames.AppendL(g);
             CleanupStack::Pop(g);
             }
@@ -569,6 +573,8 @@ private:
         {
         CNpsxUi& u = *static_cast<CNpsxUi*>(aSelf);
         Log(_L8("memuat daftar game"));
+        TRAPD(uji, User::Leave(KErrNotFound));
+        Log(uji == KErrNotFound ? _L8("uji leave ok") : _L8("uji leave gagal"));
         TRAPD(err, u.iFlow->ScanL());
         TBuf8<32> m; m.Format(_L8("selesai, kode %d"), err); Log(m);
         if (err != KErrNone) u.iFlow->ScanGagal();
