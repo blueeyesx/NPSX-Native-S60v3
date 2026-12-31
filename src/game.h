@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include "libretro.h"
 
+extern "C" void npsx_trace(const char* aMsg)   // dipanggil dari core
+    { Log(TPtrC8((const TUint8*)aMsg)); }
+
 static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 2; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb;
 static bool EnvCb(unsigned cmd, void* data)
     {
