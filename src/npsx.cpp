@@ -197,7 +197,6 @@ private:
             return;
             }
         iGame = g;
-        Ui()->SetKeyBlockMode(ENoKeyBlock);
         }
     static TInt Done(TAny* aSelf)
         {
@@ -525,6 +524,7 @@ public:
     void ConstructL()
         {
         BaseConstructL(EAknEnableSkin);
+        SetKeyBlockMode(ENoKeyBlock);   // beberapa tombol bisa ditekan bersamaan
         iFlow = new (ELeave) CFlow;
         iFlow->SetMopParent(this);
         iFlow->ConstructL(Screen());
