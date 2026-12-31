@@ -11,10 +11,11 @@ extern "C" void npsx_trace(const char* aMsg)   // dipanggil dari core
 static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 2; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb; static TBool gDrc;
 // orientasi: 0 Auto, 1 Potret, 2 Landscape, 3 Landscape terbalik, 4 Potret terbalik
 static TInt gOrient = 0; static TBool gOrientKey = ETrue; static TInt gClock = 0;
-static TBool gAutoSkip = EFalse, gFps = EFalse;
+static TBool gAutoSkip = ETrue, gFps = ETrue; static TInt gDrawn;
 static TInt gUser[16];   // tombol pengganti per id libretro, 0 = bawaan
-static const TInt KBtn[14] = { 4,5,6,7, 0,8,1,9, 10,11,12,13, 2,3 };
-static const char* const KBtnName[14] = { "Atas","Bawah","Kiri","Kanan","X","Bulat","Kotak","Segitiga","L1","R1","L2","R2","Select","Start" };
+static const TInt KBtn[14] = { 4,5,6,7, 0,8,1,9, 10,12,11,13, 2,3 };
+static const char* const KBtnName[14] = { "Atas","Bawah","Kiri","Kanan","X Silang","O Bulat","Kotak","Segitiga","L1","L2","R1","R2","Select","Start" };
+static const char* const KBtnDef[14] = { "Atas","Bawah","Kiri","Kanan","Tengah","P","K","O","U","J","I","M","Shift","Spasi" };
 static void KeyFile(TBool aSave)
     {
     RFs& fs = CEikonEnv::Static()->FsSession(); RFile f;
@@ -24,22 +25,6 @@ static void KeyFile(TBool aSave)
     else if (f.Open(fs, K, EFileRead) == KErrNone)
         { if (f.Read(p) != KErrNone || p.Length() != sizeof(gUser)) Mem::FillZ(gUser, sizeof(gUser)); f.Close(); }
     }
-// angka kecil 3x5 langsung ke buffer (ikut terbalik bila layar terbalik)
-static void DrawFps(TInt aValue)
-    {
-    static const TUint16 d[10] = { 0x7B6F,0x2C97,0x73E7,0x73CF,0x5BC9,0x79CF,0x79EF,0x7249,0x7BEF,0x7BCF };
-    TInt v = Min(aValue, 99);
-    for (TInt y = 0; y < 19; y++)
-        for (TInt x = 0; x < 27; x++)
-            {
-            TInt cx = (x - 2) / 3, cy = (y - 2) / 3, dig = cx < 3 ? v / 10 : v % 10, col = cx < 3 ? cx : cx - 4;
-            TBool on = x >= 2 && y >= 2 && col >= 0 && col < 3 && cy < 5 && ((d[dig] >> (14 - (cy * 3 + col))) & 1);
-            TInt px = 2 + x, py = 2 + y;
-            if (gFlip) { px = gW - 1 - px; py = gH - 1 - py; }
-            gOut[py * gStride + px] = on ? 0x00FF00 : 0;
-            }
-    }
-
 static void ApplyOrient()
     {
     gFlip = gOrient >= 3;
@@ -67,6 +52,8 @@ static bool EnvCb(unsigned cmd, void* data)
             else if (!strcmp(v->key, "pcsx_rearmed_frameskip_interval")) { static const char* const n[] = { "0", "1", "2", "3", "4" }; v->value = n[gSkip]; }
             if (!strcmp(v->key, "pcsx_rearmed_psxclock"))
                 { static const char* const c[] = { "auto", "30", "40", "50", "70" }; v->value = c[gClock]; }
+            if (!strcmp(v->key, "pcsx_rearmed_spu_reverb")) v->value = "disabled";
+            if (!strcmp(v->key, "pcsx_rearmed_spu_interpolation")) v->value = "off";
             return v->value != NULL;
             }
         default: return false;
@@ -75,6 +62,7 @@ static bool EnvCb(unsigned cmd, void* data)
 static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     {
     if (!d || !gOut || !w || !h) return;
+    gDrawn++;
     TInt dw = gW, dh = gW * 3 / 4;              // pas 4:3 di layar
     if (dh > gH) { dh = gH; dw = gH * 4 / 3; }
     if (gFull) { dw = gW; dh = gH; }
@@ -97,7 +85,7 @@ extern "C" {
 int npsx_audio_open(int rate); void npsx_audio_close();
 void npsx_audio_write(const void* data, int bytes); void npsx_audio_set_stretch(int on);
 }
-static TInt gVol = 50; static TBool gStretch = ETrue; static TInt gGain = 256;   // gain 8.8
+static TInt gVol = 10; static TBool gStretch = ETrue; static TInt gGain = 256;   // gain 8.8
 static void AudioCb(int16_t, int16_t) {}
 // volume + limiter sama seperti NPSX E6: puncak tidak pernah dipotong
 static size_t AudioBatchCb(const int16_t* d, size_t frames)
@@ -126,7 +114,7 @@ public:
     TBool ConstructL(const TRect& aRect, const TDesC& aPath, TBool aFlip, TCallBack aDone)
         {
         Log(_L8("game: mulai")); iFrames = 0;
-        KeyFile(EFalse); iShownFps = 0; iCount = 0; iStatMs = User::NTickCount();
+        KeyFile(EFalse); iShownFps = 0; iCount = 0; gDrawn = 0; iFpsW = 0; iStatMs = User::NTickCount();
         iDoneCb = aDone; gFlip = aFlip; gPad = 0; gXrgb = EFalse;
         CreateWindowL(); Log(_L8("game: window ok")); SetRect(aRect); Log(_L8("game: rect ok"));
         iBmp = new (ELeave) CFbsBitmap;
@@ -198,7 +186,7 @@ public:
         if (iBmp->Resize(s) != KErrNone || iMenuBmp->Resize(s) != KErrNone) { iQuit = ETrue; return; }
         TRAPD(err, iMenuDev = CFbsBitmapDevice::NewL(iMenuBmp));
         if (err != KErrNone || iMenuDev->CreateContext(iMenuGc) != KErrNone) { iQuit = ETrue; return; }
-        gW = s.iWidth; gH = s.iHeight;
+        gW = s.iWidth; gH = s.iHeight; iFpsW = 0;
         gStride = CFbsBitmap::ScanLineLength(gW, EColor16MU) / 4;
         iBmp->LockHeap(); Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4); iBmp->UnlockHeap();
         if (iMenu) RenderMenu();
@@ -248,6 +236,7 @@ public:
                 TInt n = Count();
                 if (s == EStdKeyUpArrow) iSel = (iSel + n - 1) % n;
                 else if (s == EStdKeyDownArrow) iSel = (iSel + 1) % n;
+                else if (iPage == 3 && (s == EStdKeyLeftArrow || s == EStdKeyRightArrow)) iSel = (iSel + 8) % 16;
                 else if (s == EStdKeyLeftArrow) Change(-1);
                 else if (s == EStdKeyRightArrow) Change(1);
                 else if (menuKey) Back();
@@ -297,19 +286,19 @@ public:
         }
 private:
     enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EDrc, EClock, EOrient, EOrientKey, EVolPreset, EVol, EStretch, EBack, EMap, EMapSel, EMapSet, EMapReset, EAutoSkip, EFpsShow };
-    TInt Count() const { return iPage == 0 ? 8 : iPage == 1 ? 9 : 4; }
+    TInt Count() const { return iPage == 0 ? 8 : iPage == 1 ? 9 : iPage == 2 ? 4 : 16; }
     TInt IdAt(TInt i) const
         {
         static const TInt p0[] = { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EMap, EExit };
         static const TInt p1[] = { ESkip, EAutoSkip, EFpsShow, EAspect, EDrc, EClock, EOrient, EOrientKey, EBack };
         static const TInt p2[] = { EVolPreset, EVol, EStretch, EBack };
-        static const TInt p3[] = { EMapSel, EMapSet, EMapReset, EBack };
-        return iPage == 0 ? p0[i] : iPage == 1 ? p1[i] : iPage == 2 ? p2[i] : p3[i];
+        if (iPage == 3) return i < 14 ? 100 + i : i == 14 ? TInt(EMapReset) : TInt(EBack);
+        return iPage == 0 ? p0[i] : iPage == 1 ? p1[i] : p2[i];
         }
     TInt Id() const { return IdAt(iSel); }
     void Resume()
         {
-        iMenu = EFalse;
+        iMenu = EFalse; iFpsW = 0;
         iBmp->LockHeap(); Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4); iBmp->UnlockHeap();
         if (!iIdle->IsActive()) iIdle->Start(TCallBack(Step, this));
         }
@@ -331,7 +320,6 @@ private:
         TInt id = Id();
         if (id == ESlot) iSlot = (iSlot - 1 + aDir + 5) % 5 + 1;
         else if (id == ESkip) { gSkip = (gSkip + aDir + 5) % 5; gChanged = ETrue; }
-        else if (id == EMapSel) iBtn = (iBtn + aDir + 14) % 14;
         else if (id == EAutoSkip) { gAutoSkip = !gAutoSkip; if (!gAutoSkip) gChanged = ETrue; }
         else if (id == EFpsShow) gFps = !gFps;
         else if (id == EAspect) gFull = !gFull;
@@ -353,6 +341,7 @@ private:
         }
     void Activate()
         {
+        if (Id() >= 100) { iBtn = Id() - 100; iWait = ETrue; iNote.Copy(_L("Tekan tombol baru...")); return; }
         switch (Id())
             {
             case EResume: Resume(); break;
@@ -363,7 +352,6 @@ private:
             case EExit: iQuit = ETrue; Resume(); break;
             case EBack: Back(); break;
             case EMap: iPage = 3; iSel = 0; break;
-            case EMapSet: iWait = ETrue; iNote.Copy(_L("Tekan tombol baru...")); break;
             case EMapReset: Mem::FillZ(gUser, sizeof(gUser)); KeyFile(ETrue); iNote.Copy(_L("Tombol bawaan")); break;
             default: Change(1); break;
             }
@@ -377,6 +365,16 @@ private:
         }
     void Label(TInt aId, TDes& aText) const
         {
+        if (aId >= 100)
+            {
+            TInt b = aId - 100, k = gUser[KBtn[b]];
+            TBuf<12> n, d; n.Copy(TPtrC8((const TUint8*)KBtnName[b])); d.Copy(TPtrC8((const TUint8*)KBtnDef[b]));
+            aText.Format(_L("%S: "), &n);
+            if (!k) aText.Append(d);
+            else if (k > 32 && k < 127) aText.Append(TChar(k));
+            else aText.AppendFormat(_L("kode %d"), k);
+            return;
+            }
         switch (aId)
             {
             case EResume: aText.Copy(_L("Lanjutkan game")); break;
@@ -407,16 +405,7 @@ private:
                 break;
             case EOrientKey: aText.Copy(gOrientKey ? _L("Tombol Orientasi *: ON") : _L("Tombol Orientasi *: OFF")); break;
             case EMap: aText.Copy(_L("Mapping Tombol  >")); break;
-            case EMapSel: {
-                TBuf<12> n; n.Copy(TPtrC8((const TUint8*)KBtnName[iBtn]));
-                TInt c = gUser[KBtn[iBtn]];
-                aText.Format(_L("< %S: "), &n);
-                if (!c) aText.Append(_L("bawaan >"));
-                else if (c > 32 && c < 127) { aText.Append(TChar(c)); aText.Append(_L(" >")); }
-                else aText.AppendFormat(_L("kode %d >"), c);
-                } break;
-            case EMapSet: aText.Copy(_L("Ubah tombol ini")); break;
-            case EMapReset: aText.Copy(_L("Kembalikan bawaan")); break;
+            case EMapReset: aText.Copy(_L("Kembalikan default")); break;
             case EAutoSkip: aText.Copy(gAutoSkip ? _L("Frameskip Auto: ON") : _L("Frameskip Auto: OFF")); break;
             case EFpsShow: aText.Copy(gFps ? _L("Tampilkan FPS: ON") : _L("Tampilkan FPS: OFF")); break;
             case EAspect: aText.Copy(gFull ? _L("Aspect Ratio: Layar penuh") : _L("Aspect Ratio: 4:3")); break;
@@ -443,21 +432,24 @@ private:
         iBmp->UnlockHeap();
         CFbsBitGc& gc = *iMenuGc;
         TInt n = Count();
-        TInt rh = Min((gH - 72) / n, 36);
-        TInt pw = gW * 9 / 10, x = (gW - pw) / 2;
-        TInt y0 = Max(32, (gH - rh * n - 72) / 2 + 32);
+        TInt cols = iPage == 3 ? 2 : 1, rows = (n + cols - 1) / cols;
+        TInt rh = Min((gH - 68) / rows, 32);
+        TInt pw = Min(gW * (cols == 2 ? 97 : 90) / 100, cols == 2 ? 310 : 270), x = (gW - pw) / 2;
+        TInt y0 = (gH - (rh * rows + 36)) / 2 + 30;
+        TInt cw = (pw - 8) / cols;
         gc.UseFont(iFont);
         gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
         gc.SetBrushColor(TRgb(28, 30, 38));
         gc.SetPenColor(TRgb(120, 120, 130));
-        gc.DrawRoundRect(TRect(x, y0 - 30, x + pw, y0 + rh * n + 6), TSize(10, 10));
+        gc.DrawRoundRect(TRect(x, y0 - 30, x + pw, y0 + rh * rows + 6), TSize(10, 10));
         TInt asc = iFont->AscentInPixels();
         gc.SetPenColor(TRgb(200, 210, 255));
-        gc.DrawText(iPage == 0 ? _L("Menu") : iPage == 1 ? _L("Video") : iPage == 2 ? _L("Audio") : _L("Mapping Tombol"), TRect(x + 4, y0 - 27, x + pw - 4, y0 - 5),
+        gc.DrawText(iPage == 0 ? _L("Menu") : iPage == 1 ? _L("Video") : iPage == 2 ? _L("Audio") : _L("Atur tombol fisik"), TRect(x + 4, y0 - 27, x + pw - 4, y0 - 5),
                     (22 + asc) / 2 - 1, CGraphicsContext::ECenter);
         for (TInt i = 0; i < n; i++)
             {
-            TRect r(x + 6, y0 + i * rh, x + pw - 6, y0 + i * rh + rh - 3);
+            TInt cx = x + 4 + (i / rows) * cw, cy = y0 + (i % rows) * rh;
+            TRect r(cx + 1, cy, cx + cw - 1, cy + rh - 3);
             TRgb fill = i == iSel ? TRgb(60, 90, 170) : TRgb(44, 46, 58);
             gc.SetBrushColor(fill);
             gc.SetPenColor(i == iSel ? TRgb(255, 255, 255) : TRgb(70, 72, 84));
@@ -465,13 +457,14 @@ private:
             TBuf<48> t;
             Label(IdAt(i), t);
             gc.SetPenColor(KRgbWhite);
-            TRect in(r); in.Shrink(8, 2);
+            TRect in(r); in.Shrink(cols == 2 ? 4 : 10, 0);
             gc.DrawText(t, in, (in.Height() + asc) / 2 - 1, CGraphicsContext::ELeft);
             }
+        if (iPage == 3 && !iNote.Length()) iNote.Copy(_L("Pilih aksi, lalu tekan OK"));
         if (iNote.Length())
             {
             TInt w = iFont->TextWidthInPixels(iNote) + 24;
-            TRect r((gW - w) / 2, gH - 32, (gW + w) / 2, gH - 6);
+            TRect r((gW - w) / 2, gH - 24, (gW + w) / 2, gH - 3);
             gc.SetBrushColor(TRgb(36, 110, 62));
             gc.SetPenColor(KRgbWhite);
             gc.DrawRoundRect(r, TSize(9, 9));
@@ -500,6 +493,35 @@ private:
         User::Free(buf);
         return ok;
         }
+    void MakeFps()   // kotak "FPS n (gambar m)" digambar ke bitmap menu (tak terpakai saat main)
+        {
+        TBuf<40> t; t.Format(_L("FPS %d (gambar %d)"), iShownFps, iShownDrawn);
+        CFbsBitGc& gc = *iMenuGc;
+        iFpsW = Min(iFont->TextWidthInPixels(t) + 18, gW - 8);
+        gc.UseFont(iFont);
+        gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
+        gc.SetBrushColor(KRgbBlack); gc.SetPenColor(KRgbBlack);
+        gc.DrawRect(TRect(0, 0, iFpsW, 22));
+        gc.SetBrushColor(TRgb(36, 56, 92)); gc.SetPenColor(TRgb(36, 56, 92));
+        gc.DrawRoundRect(TRect(0, 0, iFpsW, 22), TSize(8, 8));
+        gc.SetPenColor(TRgb(130, 255, 140));
+        gc.DrawText(t, TPoint(9, (22 + iFont->AscentInPixels()) / 2 - 1));
+        gc.DiscardFont();
+        }
+    void DrawFps()   // iBmp sudah dikunci (gOut)
+        {
+        if (!iFpsW) return;
+        const TUint32* src = iMenuBmp->DataAddress();
+        for (TInt y = 0; y < 22; y++)
+            for (TInt x = 0; x < iFpsW; x++)
+                {
+                TUint32 px = src[y * gStride + x] & 0xffffff;
+                if (!px) continue;
+                TInt dx = x + 4, dy = y + 4;
+                if (gFlip) { dx = gW - 1 - dx; dy = gH - 1 - dy; }
+                gOut[dy * gStride + dx] = px;
+                }
+        }
     static TInt Step(TAny* aSelf)
         {
         CGame* g = static_cast<CGame*>(aSelf);
@@ -522,7 +544,9 @@ private:
         if (span >= 1000)
             {
             g->iShownFps = TInt((g->iCount * 1000 + span / 2) / span);
-            g->iCount = 0; g->iStatMs += span;
+            g->iShownDrawn = TInt((gDrawn * 1000 + span / 2) / span);
+            g->iCount = 0; gDrawn = 0; g->iStatMs += span;
+            g->iRemake = ETrue;
             if (gAutoSkip)   // di bawah 90% kecepatan asli: lewati lebih banyak frame
                 {
                 TInt target = 1000000 / g->iFrameUs, old = gSkip;
@@ -531,8 +555,15 @@ private:
                 if (gSkip != old) gChanged = ETrue;
                 }
             }
-        if (gFps) DrawFps(g->iShownFps);
         g->iBmp->UnlockHeap();
+        if (gFps)
+            {
+            // menggambar teks harus di luar LockHeap
+            if (g->iRemake) { g->iRemake = EFalse; g->MakeFps(); }
+            g->iBmp->LockHeap(); gOut = g->iBmp->DataAddress();
+            g->DrawFps();
+            g->iBmp->UnlockHeap();
+            }
         User::ResetInactivityTime();
         g->DrawNow();
         g->iCoeEnv->WsSession().Flush();
@@ -544,5 +575,5 @@ private:
         }
     CFbsBitmap* iBmp; CIdle* iIdle; TCallBack iDoneCb; TBool iQuit, iInit, iLoaded, iMenu, iArmed; TInt iSel, iPage, iSlot, iFrameUs, iDueUs; TUint32 iLastMs;
     CFbsBitmap* iMenuBmp; CFbsBitmapDevice* iMenuDev; CFbsBitGc* iMenuGc; CFont* iFont;
-    TBuf<80> iName; TBuf<24> iNote; TInt iFrames; TBool iWait; TInt iBtn, iCount, iShownFps; TUint32 iStatMs;
+    TBuf<80> iName; TBuf<40> iNote; TInt iFrames; TBool iWait; TInt iBtn, iCount, iShownFps, iShownDrawn, iFpsW; TBool iRemake; TUint32 iStatMs;
     };
