@@ -132,7 +132,7 @@ public:
         Log(_L8("game: device ok"));
         User::LeaveIfError(iMenuDev->CreateContext(iMenuGc));
         Log(_L8("game: context ok"));
-        TFontSpec spec(_L("Nokia Sans S60"), 16);
+        TFontSpec spec(_L("Nokia Sans S60"), 14);
         spec.iFontStyle.SetStrokeWeight(EStrokeWeightBold);
         User::LeaveIfError(iCoeEnv->ScreenDevice()->GetNearestFontInPixels(iFont, spec));
         Log(_L8("game: layar siap"));
@@ -421,60 +421,83 @@ private:
         for (TInt i = 0, j = gStride * gH - 1; i < j; i++, j--)
             { TUint32 t = aBits[i]; aBits[i] = aBits[j]; aBits[j] = t; }
         }
-    // Gaya menu NPSX E6: game digelapkan, panel membulat, baris pilihan biru
+    // ---- gaya NGBA: kotak membulat anti-alias + skala mengikuti sisi pendek layar ----
+    TInt SC(TInt v) const { return Max(1, v * Min(gW, gH) / 480); }
+    static TUint32 Blend(TUint32 d, TUint32 s, TInt a)   // a = 0..256
+        {
+        return ((((s & 0xff00ff) * a + (d & 0xff00ff) * (256 - a)) >> 8) & 0xff00ff) |
+               ((((s & 0x00ff00) * a + (d & 0x00ff00) * (256 - a)) >> 8) & 0x00ff00);
+        }
+    // aBits harus sudah dikunci. Hitungan pecahan hanya di keempat sudut.
+    void Box(TUint32* aBits, const TRect& aR, TInt aRad, TUint32 aFill, TInt aFillA, TUint32 aEdge, TInt aEdgeA)
+        {
+        for (TInt y = Max(0, aR.iTl.iY); y < Min(gH, aR.iBr.iY); y++)
+            {
+            TInt ey = Min(y - aR.iTl.iY, aR.iBr.iY - 1 - y);
+            for (TInt x = Max(0, aR.iTl.iX); x < Min(gW, aR.iBr.iX); x++)
+                {
+                TInt ex = Min(x - aR.iTl.iX, aR.iBr.iX - 1 - x);
+                TInt cov = 256; TBool edge = ex == 0 || ey == 0;
+                if (ex < aRad && ey < aRad)
+                    {
+                    TReal dx = aRad - ex - 0.5, dy = aRad - ey - 0.5, len;
+                    Math::Sqrt(len, dx * dx + dy * dy);
+                    TReal c = aRad - len + 0.5;
+                    if (c <= 0) continue;
+                    if (c < 1) cov = TInt(c * 256);
+                    edge = len > aRad - 1;
+                    }
+                TUint32& p = aBits[y * gStride + x];
+                p = edge && aEdgeA ? Blend(p, aEdge, aEdgeA * cov >> 8) : Blend(p, aFill, aFillA * cov >> 8);
+                }
+            }
+        }
     void RenderMenu()
         {
+        TInt n = Count(), cols = iPage == 3 ? 2 : 1, rows = (n + cols - 1) / cols;
+        TInt rowh = Min(gH / (rows + 2), Max(SC(46), 22));
+        TInt total = rowh * rows, pw = gW * 9 / 10, x = (gW - pw) / 2;
+        TInt y0 = Max(SC(34) + 2, (gH - total - SC(78)) / 2 + SC(34));
+        TInt colW = (pw - 8) / cols;
+        if (iPage == 3 && !iNote.Length()) iNote.Copy(_L("Pilih aksi, lalu tekan OK"));
+        TRect note;
+        if (iNote.Length())
+            {
+            TInt w = Min(iFont->TextWidthInPixels(iNote) + 24, gW - 4);
+            TInt ny = gH - Max(SC(42), 22);
+            note = TRect((gW - w) / 2, ny, (gW + w) / 2, ny + 20);
+            }
         iBmp->LockHeap();
         const TUint32* src = iBmp->DataAddress();
         TUint32* dst = iMenuBmp->DataAddress();
-        TInt total = gStride * gH;
-        for (TInt i = 0; i < total; i++)
-            {
-            TUint32 c = src[gFlip ? total - 1 - i : i];
-            dst[i] = ((c >> 2) & 0x3F3F3F) + ((c >> 4) & 0x0F0F0F);
-            }
-        iBmp->UnlockHeap();
-        CFbsBitGc& gc = *iMenuGc;
-        TInt n = Count();
-        TInt cols = iPage == 3 ? 2 : 1, rows = (n + cols - 1) / cols;
-        TInt rh = Min((gH - 68) / rows, 32);
-        TInt pw = Min(gW * (cols == 2 ? 97 : 90) / 100, cols == 2 ? 310 : 270), x = (gW - pw) / 2;
-        TInt y0 = (gH - (rh * rows + 36)) / 2 + 30;
-        TInt cw = (pw - 8) / cols;
-        gc.UseFont(iFont);
-        gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
-        gc.SetBrushColor(TRgb(28, 30, 38));
-        gc.SetPenColor(TRgb(120, 120, 130));
-        gc.DrawRoundRect(TRect(x, y0 - 30, x + pw, y0 + rh * rows + 6), TSize(10, 10));
-        TInt asc = iFont->AscentInPixels();
-        gc.SetPenColor(TRgb(200, 210, 255));
-        gc.DrawText(iPage == 0 ? _L("Menu") : iPage == 1 ? _L("Video") : iPage == 2 ? _L("Audio") : _L("Atur tombol fisik"), TRect(x + 4, y0 - 27, x + pw - 4, y0 - 5),
-                    (22 + asc) / 2 - 1, CGraphicsContext::ECenter);
+        TInt count = gStride * gH;
+        for (TInt i = 0; i < count; i++)
+            dst[i] = Blend(src[gFlip ? count - 1 - i : i] & 0xffffff, 0, 170);
+        Box(dst, TRect(x, y0 - SC(34), x + pw, y0 + total + SC(10)), 6, 0x1C1E26, 256, 0x787882, 256);
         for (TInt i = 0; i < n; i++)
             {
-            TInt cx = x + 4 + (i / rows) * cw, cy = y0 + (i % rows) * rh;
-            TRect r(cx + 1, cy, cx + cw - 1, cy + rh - 3);
-            TRgb fill = i == iSel ? TRgb(60, 90, 170) : TRgb(44, 46, 58);
-            gc.SetBrushColor(fill);
-            gc.SetPenColor(i == iSel ? TRgb(255, 255, 255) : TRgb(70, 72, 84));
-            gc.DrawRoundRect(r, TSize(8, 8));
-            TBuf<48> t;
-            Label(IdAt(i), t);
-            gc.SetPenColor(KRgbWhite);
-            TRect in(r); in.Shrink(cols == 2 ? 4 : 10, 0);
+            TInt cx = x + 4 + (i / rows) * colW, cy = y0 + (i % rows) * rowh;
+            TBool sel = i == iSel, wait = iWait && IdAt(i) - 100 == iBtn;
+            Box(dst, TRect(cx, cy, cx + colW - (cols > 1 ? 4 : 0), cy + rowh - 3), 5,
+                wait ? 0x965A28 : sel ? 0x3C5AAA : 0x2C2E3A, 256, sel ? 0xFFFFFF : 0x46485A, 256);
+            }
+        if (iNote.Length()) Box(dst, note, 6, iPage == 3 ? 0x14161E : 0x246E3E, 244, 0xFFFFFF, 210);
+        iBmp->UnlockHeap();
+        CFbsBitGc& gc = *iMenuGc;      // teks digambar setelah kunci bitmap dilepas
+        gc.UseFont(iFont);
+        TInt asc = iFont->AscentInPixels();
+        gc.SetPenColor(TRgb(200, 210, 255));
+        const TDesC& title = iPage == 0 ? _L("Menu") : iPage == 1 ? _L("Video") : iPage == 2 ? _L("Audio") : _L("Atur tombol fisik");
+        gc.DrawText(title, TRect(x, y0 - SC(34) + 1, x + pw, y0 - 1), (SC(34) - 2 + asc) / 2 - 1, CGraphicsContext::ECenter);
+        gc.SetPenColor(KRgbWhite);
+        for (TInt i = 0; i < n; i++)
+            {
+            TInt cx = x + 4 + (i / rows) * colW, cy = y0 + (i % rows) * rowh;
+            TBuf<48> t; Label(IdAt(i), t);
+            TRect in(cx + (cols > 1 ? 5 : 10), cy, cx + colW - (cols > 1 ? 6 : 3), cy + rowh - 3);
             gc.DrawText(t, in, (in.Height() + asc) / 2 - 1, CGraphicsContext::ELeft);
             }
-        if (iPage == 3 && !iNote.Length()) iNote.Copy(_L("Pilih aksi, lalu tekan OK"));
-        if (iNote.Length())
-            {
-            TInt w = iFont->TextWidthInPixels(iNote) + 24;
-            TRect r((gW - w) / 2, gH - 24, (gW + w) / 2, gH - 3);
-            gc.SetBrushColor(TRgb(36, 110, 62));
-            gc.SetPenColor(KRgbWhite);
-            gc.DrawRoundRect(r, TSize(9, 9));
-            r.Shrink(3, 2);
-            gc.DrawText(iNote, r, (r.Height() + asc) / 2 - 1, CGraphicsContext::ECenter);
-            }
+        if (iNote.Length()) gc.DrawText(iNote, note, (note.Height() + asc) / 2 - 1, CGraphicsContext::ECenter);
         gc.DiscardFont();
         if (gFlip) { iMenuBmp->LockHeap(); Mirror(iMenuBmp->DataAddress()); iMenuBmp->UnlockHeap(); }
         }
@@ -497,33 +520,34 @@ private:
         User::Free(buf);
         return ok;
         }
-    void MakeFps()   // kotak "FPS n (gambar m)" digambar ke bitmap menu (tak terpakai saat main)
+    void MakeFps()   // teks putih di atas hitam = peta ketebalan huruf (bitmap menu tak terpakai saat main)
         {
-        TBuf<40> t; t.Format(_L("FPS %d (gambar %d)"), iShownFps, iShownDrawn);
+        TBuf<40> t; t.Format(_L("FPS %d  (gambar %d)"), iShownFps, iShownDrawn);
         CFbsBitGc& gc = *iMenuGc;
-        iFpsW = Min(iFont->TextWidthInPixels(t) + 18, gW - 8);
+        iFpsW = Min(iFont->TextWidthInPixels(t) + 12, gW - 8);
         gc.UseFont(iFont);
         gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
-        gc.SetBrushColor(KRgbBlack); gc.SetPenColor(KRgbBlack);
-        gc.DrawRect(TRect(0, 0, iFpsW, 22));
-        gc.SetBrushColor(TRgb(36, 56, 92)); gc.SetPenColor(TRgb(36, 56, 92));
-        gc.DrawRoundRect(TRect(0, 0, iFpsW, 22), TSize(8, 8));
-        gc.SetPenColor(TRgb(130, 255, 140));
-        gc.DrawText(t, TPoint(9, (22 + iFont->AscentInPixels()) / 2 - 1));
+        gc.SetBrushColor(KRgbBlack); gc.SetPenStyle(CGraphicsContext::ENullPen);
+        gc.DrawRect(TRect(0, 0, iFpsW, 20));
+        gc.SetPenStyle(CGraphicsContext::ESolidPen); gc.SetPenColor(KRgbWhite);
+        gc.DrawText(t, TPoint(6, (20 + iFont->AscentInPixels()) / 2 - 1));
         gc.DiscardFont();
         }
-    void DrawFps()   // iBmp sudah dikunci (gOut)
+    void DrawFps()   // iBmp sudah dikunci (gOut): latar hitam tembus pandang, huruf hijau
         {
         if (!iFpsW) return;
         const TUint32* src = iMenuBmp->DataAddress();
-        for (TInt y = 0; y < 22; y++)
+        TInt x0 = gFlip ? gW - 6 - iFpsW : 6, y0 = gFlip ? gH - 26 : 6;
+        Box(gOut, TRect(x0, y0, x0 + iFpsW, y0 + 20), 5, 0, 150, 0, 0);
+        for (TInt y = 0; y < 20; y++)
             for (TInt x = 0; x < iFpsW; x++)
                 {
-                TUint32 px = src[y * gStride + x] & 0xffffff;
-                if (!px) continue;
-                TInt dx = x + 4, dy = y + 4;
+                TInt cov = (src[y * gStride + x] >> 8) & 0xff;
+                if (!cov) continue;
+                TInt dx = 6 + x, dy = 6 + y;
                 if (gFlip) { dx = gW - 1 - dx; dy = gH - 1 - dy; }
-                gOut[dy * gStride + dx] = px;
+                TUint32& p = gOut[dy * gStride + dx];
+                p = Blend(p, 0x78FF78, cov + (cov >> 7));
                 }
         }
     static TInt Step(TAny* aSelf)
@@ -560,7 +584,8 @@ private:
                 }
             }
         g->iBmp->UnlockHeap();
-        if (gFps)
+        TBool fresh = gDrawn != g->iLastDrawn; g->iLastDrawn = gDrawn;
+        if (gFps && fresh)
             {
             // menggambar teks harus di luar LockHeap
             if (g->iRemake) { g->iRemake = EFalse; g->MakeFps(); }
@@ -579,5 +604,5 @@ private:
         }
     CFbsBitmap* iBmp; CIdle* iIdle; TCallBack iDoneCb; TBool iQuit, iInit, iLoaded, iMenu, iArmed; TInt iSel, iPage, iSlot, iFrameUs, iDueUs; TUint32 iLastMs;
     CFbsBitmap* iMenuBmp; CFbsBitmapDevice* iMenuDev; CFbsBitGc* iMenuGc; CFont* iFont;
-    TBuf<80> iName; TBuf<40> iNote; TInt iFrames; TBool iWait; TInt iBtn, iCount, iShownFps, iShownDrawn, iFpsW; TBool iRemake; TUint32 iStatMs;
+    TBuf<80> iName; TBuf<40> iNote; TInt iFrames; TBool iWait; TInt iBtn, iCount, iShownFps, iShownDrawn, iFpsW; TBool iRemake; TInt iLastDrawn; TUint32 iStatMs;
     };
