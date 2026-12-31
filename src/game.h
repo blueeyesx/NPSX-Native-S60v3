@@ -21,9 +21,8 @@ static const char* const KDefPad[14] = { "Atas","Bawah","Kiri","Kanan","Tengah",
 static const char* const KDefQw[14] = { "Atas/T","Bawah/B","Kiri/F","Kanan/H","Tengah","Q/P","A/I","W/O","S/K","Z/,","D/L","X/.","E/Enter","Spasi" };
 static TBool IsQwerty()
     {
-    if (gUser[15]) return gUser[15] == 2;   // dipilih pengguna
-    TInt k = 0;
-    return HAL::Get(HALData::EKeyboard, k) == KErrNone && (k & HALData::EKeyboard_Full) && !(k & HALData::EKeyboard_Keypad);
+    // gUser[15]: 0 Auto, 1 N95, 2 E72. gUser[14]: pernah ada tombol huruf (berarti QWERTY)
+    return gUser[15] ? gUser[15] == 2 : gUser[14] == 1;
     }
 static void KeyFile(TBool aSave)
     {
@@ -206,6 +205,8 @@ public:
     TKeyResponse OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         {
         TInt s = aKey.iScanCode;
+        if (aType == EEventKeyDown && s >= 'A' && s <= 'Z' && !gUser[14])
+            { gUser[14] = 1; KeyFile(ETrue); }   // keypad angka tidak pernah mengirim huruf
         TBool menuKey = s == EStdKeyBackspace || s == EStdKeyDevice1;   // softkey kiri = Start
         if (iWait)   // menunggu tombol baru untuk mapping
             {
@@ -344,7 +345,7 @@ private:
         else if (id == ESkip) { gSkip = (gSkip + aDir + 5) % 5; gChanged = ETrue; }
         else if (id == EAutoSkip) { gAutoSkip = !gAutoSkip; if (!gAutoSkip) gChanged = ETrue; }
         else if (id == EFpsShow) gFps = !gFps;
-        else if (id == EModel) { gUser[15] = IsQwerty() ? 1 : 2; KeyFile(ETrue); }
+        else if (id == EModel) { gUser[15] = (gUser[15] + aDir + 3) % 3; KeyFile(ETrue); }
         else if (id == EReverb) { gReverb = !gReverb; gChanged = ETrue; }
         else if (id == EInterp) { gInterp = !gInterp; gChanged = ETrue; }
         else if (id == EAspect) gFull = !gFull;
@@ -430,7 +431,8 @@ private:
                 break;
             case EOrientKey: aText.Copy(gOrientKey ? _L("Tombol Orientasi *: ON") : _L("Tombol Orientasi *: OFF")); break;
             case EMap: aText.Copy(_L("Mapping Tombol  >")); break;
-            case EModel: aText.Copy(IsQwerty() ? _L("Model: E72 (Qwerty)") : _L("Model: N95 (Keypad)")); break;
+            case EModel: aText.Copy(gUser[15] ? _L("Model: ") : _L("Model: Auto, "));
+                aText.Append(IsQwerty() ? _L("E72 (Qwerty)") : _L("N95 (Keypad)")); break;
             case EMapReset: aText.Copy(_L("Kembalikan default")); break;
             case EAutoSkip: aText.Copy(gAutoSkip ? _L("Frameskip Auto: ON") : _L("Frameskip Auto: OFF")); break;
             case EReverb: aText.Copy(gReverb ? _L("Reverb: ON") : _L("Reverb: OFF")); break;
