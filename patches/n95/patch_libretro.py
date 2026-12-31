@@ -61,5 +61,8 @@ rep("   ret = emu_core_preinit();\n", "   " + T("preinit") + "   ret = emu_core_
 rep("   init_memcards();\n", "   " + T("memcard") + "   init_memcards();\n")
 rep("   ret |= emu_core_init();\n", "   " + T("emu_core_init") + "   ret |= emu_core_init();\n")
 rep("   loadPSXBios();\n", "   " + T("load bios") + "   loadPSXBios();\n   " + T("bios dimuat"))
+rep('   if (log_cb)\n      log_cb(RETRO_LOG_INFO, "%s", msg);\n}\n',
+    '   if (log_cb)\n      log_cb(RETRO_LOG_INFO, "%s", msg);\n'
+    '#ifdef __SYMBIAN32__\n   { static int n; if (n < 300) { n++; npsx_trace(msg); } }\n#endif\n}\n')
 p.write_bytes(s.replace("\n", nl).encode("latin-1"))
 print("libretro.c ditambal (N95)")
