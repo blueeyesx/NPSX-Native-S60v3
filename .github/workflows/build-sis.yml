@@ -1,4 +1,4 @@
-name: Build NPSX SIS (S60v3 FP1 + FP2)
+name: Build NPSX SIS (S60v3)
 
 on:
   workflow_dispatch:
@@ -79,7 +79,7 @@ jobs:
             test -f "$e" || { echo "::error::$e tidak ada di toolchain (lihat daftar di atas)"; exit 1; }
           done
 
-      - name: Build FP1 and FP2 binaries
+      - name: Build NPSX binary
         run: |
           set -euo pipefail
           TOOLCHAIN="$RUNNER_TEMP/symbian-s60v3-toolchain"
@@ -203,10 +203,8 @@ jobs:
           }
 
           # subshell: lingkungan FP1 dan FP2 tidak saling bocor
-          ( build_one FP1 env-fp1.sh )
+          # satu build untuk FP1 dan FP2 (EXE FP2 teruji jalan di N95 8GB / FP1)
           ( build_one FP2 env.sh )
-          # Impor pustaka C pada EXE FP1 rusak (ordinal 0): SIS FP1 memakai EXE FP2 (teruji di N95 8GB)
-          cp "$OUT/FP2/sys/bin/npsx.exe" "$OUT/FP1/sys/bin/npsx.exe"
 
       - name: Package SIS files
         run: |
@@ -223,7 +221,7 @@ jobs:
           fi
           test -f "$RUNNER_TEMP/ensymble/ensymble.py"
           mkdir -p "$RUNNER_TEMP/npsx-pack"
-          cp -a "$OUT/FP1" "$OUT/FP2" "$RUNNER_TEMP/npsx-pack/"
+          cp -a "$OUT/FP2" "$RUNNER_TEMP/npsx-pack/"
           # Ensymble memakai "openssl dgst -dss1" yang sudah dihapus sejak OpenSSL 1.1.
           # Bungkus openssl: ganti -dss1 dengan -sha1 dan simpan pesan galat aslinya.
           mkdir -p "$RUNNER_TEMP/ssl-shim"
@@ -257,10 +255,10 @@ jobs:
               export PATH="/shim:$PATH"
               trap "cat /work/openssl.log 2>/dev/null || true" EXIT
               command -v openssl
-              for ed in FP1 FP2; do
+              for ed in FP2; do
                 python /ensymble/ensymble.py simplesis \
                   --uid='"$UID3"' --version=0.1.0 --lang=EN \
-                  --caption=NPSX --vendor=NRetro "$ed" "NPSX-S60v3-$ed.sis"
+                  --caption=NPSX --vendor=NRetro "$ed" "NPSX-S60v3.sis"
               done
               chown -R "$HOST_UID:$HOST_GID" /work
             '
@@ -271,11 +269,9 @@ jobs:
       - name: Upload SIS packages and binaries
         uses: actions/upload-artifact@v4
         with:
-          name: NPSX-S60v3-FP1-FP2
+          name: NPSX-S60v3
           path: |
             ${{ runner.temp }}/npsx-build/packages/*.sis
-            ${{ runner.temp }}/npsx-build/FP1/sys/bin/npsx.exe
-            ${{ runner.temp }}/npsx-build/FP2/sys/bin/npsx.exe
           if-no-files-found: error
           retention-days: 30
 
