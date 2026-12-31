@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "libretro.h"
 
 extern "C" void npsx_trace(const char* aMsg)   // dipanggil dari core
@@ -103,6 +104,12 @@ public:
         spec.iFontStyle.SetStrokeWeight(EStrokeWeightBold);
         User::LeaveIfError(iCoeEnv->ScreenDevice()->GetNearestFontInPixels(iFont, spec));
         Log(_L8("game: layar siap"));
+        // uji pustaka C sistem satu per satu: baris terakhir = fungsi yang mental
+        Log(_L8("uji: atoi")); volatile int u = atoi("5");
+        Log(_L8("uji: malloc")); void* um = malloc(64); free(um);
+        Log(_L8("uji: fopen")); FILE* uf = fopen("C:\\Data\\npsx.log", "rb"); if (uf) fclose(uf);
+        Log(_L8("uji: snprintf")); char ub[16]; snprintf(ub, sizeof(ub), "%d", u);
+        Log(_L8("uji: semua lolos"));
         TBuf8<KMaxFileName + 1> path;
         for (TInt i = 0; i < aPath.Length(); i++) path.Append(aPath[i]);   // nama ASCII
         retro_set_environment(EnvCb); retro_set_video_refresh(VideoCb);
