@@ -78,10 +78,19 @@ static bool EnvCb(unsigned cmd, void* data)
         default: return false;
         }
     }
+// pengukur beban (ms), ditulis ke npsx.log tiap +-5 detik
+static TUint32 gTRun, gTVideo, gTAudio, gTDraw;
+struct TMeter
+    {
+    TMeter(TUint32& aSum) : iSum(aSum), iStart(User::NTickCount()) {}
+    ~TMeter() { iSum += User::NTickCount() - iStart; }
+    TUint32& iSum; TUint32 iStart;
+    };
 static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     {
     if (!d || !gOut || !w || !h) return;
     gDrawn++;
+    TMeter meter(gTVideo);
     TInt dw = gW, dh = gW * 3 / 4;              // pas 4:3 di layar
     if (dh > gH) { dh = gH; dw = gH * 4 / 3; }
     if (gFull) { dw = gW; dh = gH; }
@@ -124,6 +133,7 @@ static void AudioCb(int16_t, int16_t) {}
 static size_t AudioBatchCb(const int16_t* d, size_t frames)
     {
     static int16_t out[2048];
+    TMeter meter(gTAudio);
     for (size_t done = 0; done < frames; )
         {
         TInt part = Min(TInt(frames - done), 1024), samples = part * 2, peak = 1;
@@ -191,13 +201,30 @@ private:
     CCoeControl* iView; CRemConInterfaceSelector* iSelector; CPeriodic* iTimer; TInt iHeld;
     };
 
+// pengaturan menu disimpan agar tidak kembali ke bawaan (orientasi tidak ikut)
+static void CfgFile(TBool aSave)
+    {
+    TInt32 c[12] = { 1, gDrc, gClock, gSkip, gAutoSkip, gFps, gFull, gVol, gStretch, gReverb, gInterp, 0 };
+    RFs& fs = CEikonEnv::Static()->FsSession(); RFile f;
+    TPtr8 p(reinterpret_cast<TUint8*>(c), sizeof(c), sizeof(c));
+    _LIT(K, "E:\\PS1\\npsx.cfg");
+    if (aSave) { fs.MkDirAll(K); if (f.Replace(fs, K, EFileWrite) == KErrNone) { f.Write(p); f.Close(); } return; }
+    if (f.Open(fs, K, EFileRead) != KErrNone) return;
+    TBool ok = f.Read(p) == KErrNone && p.Length() == sizeof(c) && c[0] == 1;
+    f.Close();
+    if (!ok) return;
+    gDrc = c[1] != 0; gClock = Max(0, Min(4, TInt(c[2]))); gSkip = Max(0, Min(4, TInt(c[3])));
+    gAutoSkip = c[4] != 0; gFps = c[5] != 0; gFull = c[6] != 0; gVol = Max(0, Min(400, TInt(c[7])));
+    gStretch = c[8] != 0; gReverb = c[9] != 0; gInterp = c[10] != 0;
+    }
+
 class CGame : public CCoeControl
     {
 public:
     TBool ConstructL(const TRect& aRect, const TDesC& aPath, TBool aFlip, TCallBack aDone)
         {
         Log(_L8("game: mulai")); iFrames = 0;
-        KeyFile(EFalse); iShownFps = 0; iCount = 0; gDrawn = 0; iFpsW = 0; iStatMs = User::NTickCount(); iVolW = 0;
+        KeyFile(EFalse); CfgFile(EFalse); iShownFps = 0; iCount = 0; gDrawn = 0; iFpsW = 0; iStatMs = User::NTickCount(); iVolW = 0;
         iDoneCb = aDone; gFlip = aFlip; gPad = 0; gXrgb = EFalse;
         CreateWindowL(); Log(_L8("game: window ok")); SetRect(aRect); Log(_L8("game: rect ok"));
         iBmp = new (ELeave) CFbsBitmap;
@@ -257,6 +284,7 @@ public:
         {
         for (TInt c = 0; c < iCaps; c++) iCoeEnv->RootWin().CancelCaptureKeyUpAndDowns(iCap[c]);
         delete iIdle;
+        CfgFile(ETrue);
         npsx_audio_close();
         if (iLoaded) retro_unload_game();
         if (iInit) retro_deinit();
@@ -429,7 +457,7 @@ private:
     TInt Id() const { return IdAt(iSel); }
     void Resume()
         {
-        iMenu = EFalse; iFpsW = 0; iVolW = 0;
+        iMenu = EFalse; iFpsW = 0; iVolW = 0; CfgFile(ETrue);
         iCount = 0; gDrawn = 0; iStatMs = User::NTickCount();
         iBmp->LockHeap(); Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4); iBmp->UnlockHeap();
         if (!iIdle->IsActive()) iIdle->Start(TCallBack(Step, this));
@@ -744,7 +772,7 @@ private:
         g->iBmp->LockHeap(); gOut = g->iBmp->DataAddress();
         TBool trace = g->iFrames < 3;   // hanya 3 frame pertama
         if (trace) Log(_L8("frame: run"));
-        retro_run();
+        { TMeter meter(gTRun); retro_run(); }
         if (trace) { Log(_L8("frame: ok")); g->iFrames++; }
         g->iCount++;
         TUint32 span = User::NTickCount() - g->iStatMs;   // tick S60v3 = 1 ms
@@ -752,6 +780,23 @@ private:
             {
             g->iShownFps = TInt((g->iCount * 1000 + span / 2) / span);
             g->iShownDrawn = TInt((gDrawn * 1000 + span / 2) / span);
+            {
+            static TUint32 ms, frames, drawn;
+            ms += span; frames += g->iCount; drawn += gDrawn;
+            if (ms >= 5000)
+                {
+                if (ms < 7000)   // lewati jendela yang terpotong menu
+                    {
+                    TInt emu = Max(0, TInt(gTRun) - TInt(gTVideo) - TInt(gTAudio));
+                    TBuf8<160> l;
+                    l.Format(_L8("perf: fps %d gambar %d skip %d drc %d | ms/detik: emu+gpu %d video %d suara %d layar %d"),
+                        TInt(frames * 1000 / ms), TInt(drawn * 1000 / ms), gSkip, TInt(gDrc),
+                        TInt(emu * 1000 / TInt(ms)), TInt(gTVideo * 1000 / ms), TInt(gTAudio * 1000 / ms), TInt(gTDraw * 1000 / ms));
+                    Log(l);
+                    }
+                ms = frames = drawn = 0; gTRun = gTVideo = gTAudio = gTDraw = 0;
+                }
+            }
             g->iCount = 0; gDrawn = 0; g->iStatMs += span;
             g->iRemake = ETrue;
             if (gAutoSkip)   // di bawah 90% kecepatan asli: lewati lebih banyak frame
@@ -781,6 +826,7 @@ private:
         User::ResetInactivityTime();
         if (fresh || cleared)   // frame yang di-skip tidak perlu digambar ulang ke layar
             {
+            TMeter meter(gTDraw);
             g->DrawNow();
             g->iCoeEnv->WsSession().Flush();
             }
