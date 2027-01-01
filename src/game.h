@@ -87,9 +87,39 @@ struct TMeter
     ~TMeter() { iSum += User::NTickCount() - iStart; }
     TUint32& iSum; TUint32 iStart;
     };
+// contoh 16x16 titik: apakah seluruh frame hitam?
+static TBool IsBlack(const void* d, unsigned w, unsigned h, size_t pitch)
+    {
+    for (unsigned j = 0; j < 16; j++)
+        {
+        const TUint8* row = (const TUint8*)d + ((2 * j + 1) * h / 32) * pitch;
+        for (unsigned i = 0; i < 16; i++)
+            {
+            unsigned x = (2 * i + 1) * w / 32;
+            TUint32 c = gXrgb ? (((const TUint32*)row)[x] & 0x00F8F8F8) : (((const TUint16*)row)[x] & 0xF7DE);
+            if (c) return EFalse;
+            }
+        }
+    return ETrue;
+    }
+static TInt gHold; static TBool gBlackShown;   // tahan kedip hitam sesaat (+-1/3 detik)
 static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     {
-    if (!d || !gOut || !w || !h) return;
+    if (!gOut) return;
+    if (!d)
+        {
+        if (gHold > 0 && --gHold == 0)   // hitamnya lama: memang disengaja game, tampilkan
+            { Mem::FillZ(gOut, gStride * gH * 4); gBlackShown = ETrue; gDrawn++; gSeq++; }
+        return;
+        }
+    if (!w || !h) return;
+    if (!IsBlack(d, w, h, pitch)) { gHold = 0; gBlackShown = EFalse; }
+    else if (!gBlackShown)
+        {
+        if (gHold == 0) { gHold = 20; return; }
+        if (--gHold > 0) return;
+        gBlackShown = ETrue;
+        }
     gDrawn++; gSeq++;
     TMeter meter(gTVideo);
     TInt dw = gW, dh = gW * 3 / 4;              // pas 4:3 di layar
