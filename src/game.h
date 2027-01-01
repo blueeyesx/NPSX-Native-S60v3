@@ -61,6 +61,7 @@ static bool EnvCb(unsigned cmd, void* data)
         case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: gXrgb = *(int*)data == RETRO_PIXEL_FORMAT_XRGB8888; return true;
         case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *(const char**)data = "E:\\PS1\\bios"; return true;
         case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *(const char**)data = "E:\\PS1\\saves"; return true;
+        case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool*)data = true; return true;   // frame yang di-skip datang sebagai NULL
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *(bool*)data = gChanged; gChanged = EFalse; return true;
         case RETRO_ENVIRONMENT_GET_VARIABLE:
             {
@@ -802,7 +803,7 @@ private:
             if (gAutoSkip)   // di bawah 90% kecepatan asli: lewati lebih banyak frame
                 {
                 TInt target = 1000000 / g->iFrameUs, old = gSkip;
-                if (g->iShownFps * 10 < target * 9) gSkip = Min(4, gSkip + 1);
+                if (g->iShownFps * 10 < target * 9) gSkip = Min(2, gSkip + 1);   // lebih dari 2 terlalu patah-patah
                 else if (g->iShownFps * 100 >= target * 98) gSkip = Max(0, gSkip - 1);
                 if (gSkip != old) gChanged = ETrue;
                 }
