@@ -90,3 +90,23 @@ VENEER = ("\n#ifdef __SYMBIAN32__\n  { /* %(tag)s */\n"
 hook(nd / "assem_arm.c",
      r"static\s+[\w ]+?\bgenjmp\s*\([^)]*?\b(?P<t>\w+)\s*\)\s*\{",
      VENEER % {"tag": "NPSX_VENEER_GENJMP", "from": "out"}, True)
+
+# 5) compile_state (+-64 KB) dan array pass6 (16 KB) melebihi stack Symbian (maks 80 KB)
+#    -> KERN-EXEC 3 saat blok pertama dikompilasi. Pindahkan ke memori statis.
+def unstack():
+    path = nd / "new_dynarec.c"
+    src = path.read_text(encoding="utf-8")
+    if "NPSX_NOSTACK" in src:
+        print("stack dynarec sudah ditambal"); return
+    for old, new in [
+        ("  struct compile_state st;\n", "  static struct compile_state st; /* NPSX_NOSTACK */\n"),
+        ("  u_int wont_dirty[MAXBLOCK];\n  u_int will_dirty[MAXBLOCK];\n  pass6",
+         "  static u_int wont_dirty[MAXBLOCK];\n  static u_int will_dirty[MAXBLOCK];\n  pass6"),
+    ]:
+        if src.count(old) != 1:
+            raise SystemExit("new_dynarec.c: pola stack harus ada tepat sekali:\n" + old)
+        src = src.replace(old, new)
+    path.write_text(src, encoding="utf-8")
+    print("stack dynarec ditambal")
+
+unstack()
