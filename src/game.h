@@ -272,7 +272,7 @@ public:
         {
         // Application0 (tombol Menu), Device0-3 dan Call/End sengaja tidak direbut
         static const TInt range[][2] = { { EStdKeyApplication1, EStdKeyApplicationF }, { EStdKeyDevice4, EStdKeyDeviceF },
-                                         { EStdKeyApplication10, EStdKeyApplication27 } };
+                                         { EStdKeyApplication10, EStdKeyApplication10 + 15 } };
         TInt err = KErrNone;
         iCaps = 0;
         for (TInt r = 0; r < 3; r++)
