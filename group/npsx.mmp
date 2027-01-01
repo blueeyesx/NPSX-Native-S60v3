@@ -8,6 +8,8 @@ SYSTEMINCLUDE \epoc32\include \epoc32\include\stdapis
 USERINCLUDE ../vendor/pcsx_rearmed/deps/libretro-common/include
 STATICLIBRARY pcsx_rearmed_libretro_symbian.lib
 LIBRARY libc.lib libm.lib libpthread.lib hal.lib remconcoreapi.lib remconinterfacebase.lib
+ALWAYS_BUILD_AS_ARM
+OPTION GCCE -O3
 LANG SC
 SOURCEPATH ../src
 SOURCE npsx.cpp symbian_jit.cpp unwind_stubs.cpp symbian_audio.cpp
