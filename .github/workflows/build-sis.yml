@@ -92,6 +92,8 @@ jobs:
             mkdir -p "$work"
             cp -a "$GITHUB_WORKSPACE/." "$work/"
             cd "$work/group"
+            # edisi MEDIA = sama, tetapi EXE meminta SwEvent (khusus HP yang di-hack)
+            if [ "$edition" = MEDIA ]; then printf '\nCAPABILITY SwEvent\n' >> npsx.mmp; fi
             # Skrip env memakai variabel yang belum diset: matikan 'set -u' hanya saat source.
             set +u
             source "$TOOLCHAIN/$envfile"
@@ -161,6 +163,7 @@ jobs:
               cp "$work/vendor/pcsx_rearmed/pcsx_rearmed_libretro_symbian.a" "$EPOCROOT/epoc32/release/$p/urel/pcsx_rearmed_libretro_symbian.lib"
             done
             cd "$work/group"
+            rm -f "$EPOCROOT/epoc32/release/gcce/urel/npsx.exe"   # paksa link ulang tiap edisi
             echo "--- bldmake ($edition) ---"
             bldmake bldfiles 2>&1 | tee "$OUT/logs/$edition-bldmake.log"
             # Generate project-specific GCCE makefiles first. Recursive GNU make
@@ -205,6 +208,7 @@ jobs:
           # subshell: lingkungan FP1 dan FP2 tidak saling bocor
           # satu build untuk FP1 dan FP2 (EXE FP2 teruji jalan di N95 8GB / FP1)
           ( build_one FP2 env.sh )
+          ( build_one MEDIA env.sh )
 
       - name: Package SIS files
         run: |
@@ -221,7 +225,7 @@ jobs:
           fi
           test -f "$RUNNER_TEMP/ensymble/ensymble.py"
           mkdir -p "$RUNNER_TEMP/npsx-pack"
-          cp -a "$OUT/FP2" "$RUNNER_TEMP/npsx-pack/"
+          cp -a "$OUT/FP2" "$OUT/MEDIA" "$RUNNER_TEMP/npsx-pack/"
           # Ensymble memakai "openssl dgst -dss1" yang sudah dihapus sejak OpenSSL 1.1.
           # Bungkus openssl: ganti -dss1 dengan -sha1 dan simpan pesan galat aslinya.
           mkdir -p "$RUNNER_TEMP/ssl-shim"
@@ -255,10 +259,11 @@ jobs:
               export PATH="/shim:$PATH"
               trap "cat /work/openssl.log 2>/dev/null || true" EXIT
               command -v openssl
-              for ed in FP2; do
+              for ed in FP2 MEDIA; do
+                if [ "$ed" = MEDIA ]; then name=NPSX-S60v3-media-patch.sis; caps=--caps=SwEvent; else name=NPSX-S60v3.sis; caps=; fi
                 python /ensymble/ensymble.py simplesis \
                   --uid='"$UID3"' --version=0.1.0 --lang=EN \
-                  --caption=NPSX --vendor=NRetro "$ed" "NPSX-S60v3.sis"
+                  --caption=NPSX --vendor=NRetro $caps "$ed" "$name"
               done
               chown -R "$HOST_UID:$HOST_GID" /work
             '
