@@ -86,17 +86,31 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     if (dh > gH) { dh = gH; dw = gH * 4 / 3; }
     if (gFull) { dw = gW; dh = gH; }
     TInt ox = (gW - dw) / 2, oy = (gH - dh) / 2, du = (w << 16) / dw;
-    for (TInt y = 0; y < dh; y++)
+    const TInt step = gFlip ? -1 : 1;
+    const TUint32 dv = (h << 16) / dh;
+    TUint32 v = 0; TInt last = -1; TUint32* prev = NULL;
+    for (TInt y = 0; y < dh; y++, v += dv)
         {
-        const TUint8* row = (const TUint8*)d + (y * h / dh) * pitch;
-        TInt step = gFlip ? -1 : 1;
+        TInt sy = v >> 16;
         TUint32* p = gOut + (gFlip ? (gH - 1 - oy - y) * gStride + gW - 1 - ox : (oy + y) * gStride + ox);
+        TUint32* low = gFlip ? p - (dw - 1) : p;   // alamat terendah baris ini
+        if (sy == last) { Mem::Copy(low, prev, dw * 4); prev = low; continue; }   // baris kembar: salin saja
+        last = sy; prev = low;
+        const TUint8* row = (const TUint8*)d + sy * pitch;
         TUint32 u = 0;
-        for (TInt x = 0; x < dw; x++, p += step, u += du)
+        if (gXrgb)
             {
-            if (gXrgb) { *p = ((const TUint32*)row)[u >> 16]; continue; }
-            TUint32 c = ((const TUint16*)row)[u >> 16];
-            *p = ((c & 0xF800) << 8) | ((c & 0x07E0) << 5) | ((c & 0x001F) << 3);
+            const TUint32* in = (const TUint32*)row;
+            for (TInt x = 0; x < dw; x++, p += step, u += du) *p = in[u >> 16];
+            }
+        else
+            {
+            const TUint16* in = (const TUint16*)row;
+            for (TInt x = 0; x < dw; x++, p += step, u += du)
+                {
+                TUint32 c = in[u >> 16];
+                *p = ((c & 0xF800) << 8) | ((c & 0x07E0) << 5) | ((c & 0x001F) << 3);
+                }
             }
         }
     }
@@ -750,10 +764,11 @@ private:
             }
         g->iBmp->UnlockHeap();
         TBool fresh = gDrawn != g->iLastDrawn; g->iLastDrawn = gDrawn;
+        TBool cleared = EFalse;
         if (g->iToast && User::NTickCount() - g->iToastMs > 1500)
             {
             g->iToast = EFalse; g->iRemake = ETrue;
-            g->ClearVol();
+            g->ClearVol(); cleared = ETrue;
             }
         if ((gFps || g->iToast) && fresh)
             {
@@ -764,8 +779,11 @@ private:
             g->iBmp->UnlockHeap();
             }
         User::ResetInactivityTime();
-        g->DrawNow();
-        g->iCoeEnv->WsSession().Flush();
+        if (fresh || cleared)   // frame yang di-skip tidak perlu digambar ulang ke layar
+            {
+            g->DrawNow();
+            g->iCoeEnv->WsSession().Flush();
+            }
         return 1;
         }
     void Draw(const TRect&) const
