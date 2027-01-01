@@ -207,8 +207,6 @@ public:
         TFontSpec small(_L("Nokia Sans S60"), 12);
         User::LeaveIfError(iCoeEnv->ScreenDevice()->GetNearestFontInPixels(iTiny, small));
         Log(_L8("game: layar siap"));
-        TRAPD(mediaErr, iMedia = CMediaKeys::NewL(this));   // gagal = hanya tombol media yang tidak aktif
-        if (mediaErr != KErrNone) Log(_L8("game: RemCon gagal"));
         CaptureKeys();
         TBuf8<KMaxFileName + 1> path;
         for (TInt i = 0; i < aPath.Length(); i++) path.Append(aPath[i]);   // nama ASCII
@@ -243,7 +241,6 @@ public:
         }
     ~CGame()
         {
-        delete iMedia;
         for (TInt c = 0; c < iCaps; c++) iCoeEnv->RootWin().CancelCaptureKeyUpAndDowns(iCap[c]);
         delete iIdle;
         npsx_audio_close();
@@ -756,5 +753,5 @@ private:
         }
     CFbsBitmap* iBmp; CIdle* iIdle; TCallBack iDoneCb; TBool iQuit, iInit, iLoaded, iMenu, iArmed; TInt iSel, iPage, iSlot, iFrameUs, iDueUs; TUint32 iLastMs;
     CFbsBitmap* iMenuBmp; CFbsBitmapDevice* iMenuDev; CFbsBitGc* iMenuGc; CFont* iFont; CFont* iTiny;
-    TBuf<80> iName; TBuf<40> iNote; TInt iFrames; TBool iWait; TInt iBtn, iCount, iShownFps, iShownDrawn, iFpsW; TBool iRemake; TBool iToast; TUint32 iToastMs; CMediaKeys* iMedia; TInt32 iCap[64]; TInt iCaps; TInt iLastDrawn; TUint32 iStatMs;
+    TBuf<80> iName; TBuf<40> iNote; TInt iFrames; TBool iWait; TInt iBtn, iCount, iShownFps, iShownDrawn, iFpsW; TBool iRemake; TBool iToast; TUint32 iToastMs; TInt32 iCap[64]; TInt iCaps; TInt iLastDrawn; TUint32 iStatMs;
     };

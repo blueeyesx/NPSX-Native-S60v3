@@ -131,10 +131,14 @@ public:
         User::LeaveIfError(d->GetNearestFontInPixels(iTiny, f3));
         SetRect(aRect);
         ActivateL();
+        // target RemCon didaftarkan sejak aplikasi dibuka, hidup sampai keluar
+        TRAPD(mediaErr, iMedia = CMediaKeys::NewL(this));
+        if (mediaErr != KErrNone) Log(_L8("RemCon gagal"));
+        else Log(_L8("RemCon siap"));
         }
     ~CFlow()
         {
-        delete iGame; delete iTick; delete iGc; delete iDev; delete iBack;
+        delete iMedia; delete iGame; delete iTick; delete iGc; delete iDev; delete iBack;
         iGames.ResetAndDestroy();
         if (iSmall) iCoeEnv->ScreenDevice()->ReleaseFont(iSmall);
         if (iBig) iCoeEnv->ScreenDevice()->ReleaseFont(iBig);
@@ -210,6 +214,7 @@ public:
         }
 private:
     CGame* iGame;
+    CMediaKeys* iMedia;
     CAknAppUi* Ui() { return static_cast<CAknAppUi*>(CEikonEnv::Static()->EikAppUi()); }
     void StartL(TInt aIndex)
         {
