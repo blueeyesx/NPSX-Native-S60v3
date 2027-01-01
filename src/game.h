@@ -830,7 +830,8 @@ private:
             {
             TMeter meter(gTDraw);
             g->DrawNow();
-            g->iCoeEnv->WsSession().Finish();   // tunggu layar selesai sebelum bitmap ditimpa
+            g->iCoeEnv->WsSession().Flush();
+            g->iCoeEnv->WsSession().ResourceCount();   // panggilan sinkron: tunggu window server sebelum bitmap ditimpa
             }
         return 1;
         }
