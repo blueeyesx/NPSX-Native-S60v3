@@ -183,7 +183,7 @@ public:
     TBool ConstructL(const TRect& aRect, const TDesC& aPath, TBool aFlip, TCallBack aDone)
         {
         Log(_L8("game: mulai")); iFrames = 0;
-        KeyFile(EFalse); iShownFps = 0; iCount = 0; gDrawn = 0; iFpsW = 0; iStatMs = User::NTickCount();
+        KeyFile(EFalse); iShownFps = 0; iCount = 0; gDrawn = 0; iFpsW = 0; iStatMs = User::NTickCount(); iVolW = 0;
         iDoneCb = aDone; gFlip = aFlip; gPad = 0; gXrgb = EFalse;
         CreateWindowL(); Log(_L8("game: window ok")); SetRect(aRect); Log(_L8("game: rect ok"));
         iBmp = new (ELeave) CFbsBitmap;
@@ -260,7 +260,7 @@ public:
         if (iBmp->Resize(s) != KErrNone || iMenuBmp->Resize(s) != KErrNone) { iQuit = ETrue; return; }
         TRAPD(err, iMenuDev = CFbsBitmapDevice::NewL(iMenuBmp));
         if (err != KErrNone || iMenuDev->CreateContext(iMenuGc) != KErrNone) { iQuit = ETrue; return; }
-        gW = s.iWidth; gH = s.iHeight; iFpsW = 0;
+        gW = s.iWidth; gH = s.iHeight; iFpsW = 0; iVolW = 0;
         gStride = CFbsBitmap::ScanLineLength(gW, EColor16MU) / 4;
         iBmp->LockHeap(); Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4); iBmp->UnlockHeap();
         if (iMenu) RenderMenu();
@@ -283,7 +283,7 @@ public:
     TKeyResponse OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         {
         TInt s = aKey.iScanCode;
-        if (aType == EEventKeyDown && s < 1000)
+        if (aType == EEventKeyDown && s < 1000 && (iMenu || iWait))   // tidak menulis file saat main
             { TBuf8<32> l; l.Format(_L8("tombol: kode %d"), s); Log(l); }   // untuk mencari kode tombol media
         if (aType == EEventKeyDown && s >= 'A' && s <= 'Z' && !(gUser[14] & 1))
             { gUser[14] |= 1; KeyFile(ETrue); }   // keypad angka tidak pernah mengirim huruf
@@ -415,7 +415,7 @@ private:
     TInt Id() const { return IdAt(iSel); }
     void Resume()
         {
-        iMenu = EFalse; iFpsW = 0;
+        iMenu = EFalse; iFpsW = 0; iVolW = 0;
         iCount = 0; gDrawn = 0; iStatMs = User::NTickCount();
         iBmp->LockHeap(); Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4); iBmp->UnlockHeap();
         if (!iIdle->IsActive()) iIdle->Start(TCallBack(Step, this));
@@ -659,35 +659,61 @@ private:
         return ok;
         }
     void MakeFps()   // teks putih di atas hitam = peta ketebalan huruf (bitmap menu tak terpakai saat main)
-        {
-        TBuf<40> t; if (iToast) t.Format(_L("Volume: %d%%"), gVol);
-        else t.Format(TX("FPS %d  (gambar %d)", "FPS %d  (drawn %d)"), iShownFps, iShownDrawn);
+        {   // baris 0-19: FPS, baris 20-39: volume
         CFbsBitGc& gc = *iMenuGc;
-        iFpsW = Min(iFont->TextWidthInPixels(t) + 12, gW - 8);
         gc.UseFont(iFont);
         gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
         gc.SetBrushColor(KRgbBlack); gc.SetPenStyle(CGraphicsContext::ENullPen);
-        gc.DrawRect(TRect(0, 0, iFpsW, 20));
+        gc.DrawRect(TRect(0, 0, gW, 40));
         gc.SetPenStyle(CGraphicsContext::ESolidPen); gc.SetPenColor(KRgbWhite);
-        gc.DrawText(t, TPoint(6, (20 + iFont->AscentInPixels()) / 2 - 1));
+        TInt base = (20 + iFont->AscentInPixels()) / 2 - 1;
+        TBuf<40> t;
+        iFpsW = 0; iVolW = 0;
+        if (gFps)
+            {
+            t.Format(TX("FPS %d  (gambar %d)", "FPS %d  (drawn %d)"), iShownFps, iShownDrawn);
+            iFpsW = Min(iFont->TextWidthInPixels(t) + 12, gW - 8);
+            gc.DrawText(t, TPoint(6, base));
+            }
+        if (iToast)
+            {
+            t.Format(_L("Vol %d%%"), gVol);
+            iVolW = Min(iFont->TextWidthInPixels(t) + 12, gW - 8);
+            gc.DrawText(t, TPoint(6, 20 + base));
+            }
         gc.DiscardFont();
         }
-    void DrawFps()   // iBmp sudah dikunci (gOut): latar hitam tembus pandang, huruf hijau
+    // iBmp sudah dikunci (gOut): latar hitam tembus pandang, huruf hijau
+    void DrawTag(TInt aRow, TInt aX, TInt aW)   // aX = posisi kiri dilihat pemain
         {
-        if (!iFpsW) return;
-        const TUint32* src = iMenuBmp->DataAddress();
-        TInt x0 = gFlip ? gW - 6 - iFpsW : 6, y0 = gFlip ? gH - 26 : 6;
-        Box(gOut, TRect(x0, y0, x0 + iFpsW, y0 + 20), 5, 0, 150, 0, 0);
+        if (!aW) return;
+        const TUint32* src = iMenuBmp->DataAddress() + aRow * gStride;
+        TInt x0 = gFlip ? gW - aX - aW : aX, y0 = gFlip ? gH - 26 : 6;
+        Box(gOut, TRect(x0, y0, x0 + aW, y0 + 20), 5, 0, 150, 0, 0);
         for (TInt y = 0; y < 20; y++)
-            for (TInt x = 0; x < iFpsW; x++)
+            for (TInt x = 0; x < aW; x++)
                 {
                 TInt cov = (src[y * gStride + x] >> 8) & 0xff;
                 if (!cov) continue;
-                TInt dx = 6 + x, dy = 6 + y;
+                TInt dx = aX + x, dy = 6 + y;
                 if (gFlip) { dx = gW - 1 - dx; dy = gH - 1 - dy; }
                 TUint32& p = gOut[dy * gStride + dx];
                 p = Blend(p, 0x78FF78, cov + (cov >> 7));
                 }
+        }
+    void DrawFps()
+        {
+        DrawTag(0, 6, iFpsW);                              // FPS: kiri atas
+        if (iToast) DrawTag(20, gW - 6 - iVolW, iVolW);    // volume: kanan atas
+        }
+    void ClearVol()   // hapus kotak volume yang tertinggal di bidang hitam
+        {
+        if (!iVolW) return;
+        iBmp->LockHeap();
+        TUint32* p = iBmp->DataAddress() + gStride * (gFlip ? gH - 26 : 6) + (gFlip ? 6 : gW - 6 - iVolW);
+        for (TInt y = 0; y < 20; y++, p += gStride) Mem::FillZ(p, iVolW * 4);
+        iBmp->UnlockHeap();
+        iVolW = 0;
         }
     static TInt Step(TAny* aSelf)
         {
@@ -727,12 +753,7 @@ private:
         if (g->iToast && User::NTickCount() - g->iToastMs > 1500)
             {
             g->iToast = EFalse; g->iRemake = ETrue;
-            if (!gFps)   // hapus kotak yang tertinggal di bidang hitam
-                {
-                g->iBmp->LockHeap();
-                Mem::FillZ(g->iBmp->DataAddress() + gStride * (gFlip ? gH - 26 : 6), gStride * 20 * 4);
-                g->iBmp->UnlockHeap();
-                }
+            g->ClearVol();
             }
         if ((gFps || g->iToast) && fresh)
             {
@@ -753,5 +774,5 @@ private:
         }
     CFbsBitmap* iBmp; CIdle* iIdle; TCallBack iDoneCb; TBool iQuit, iInit, iLoaded, iMenu, iArmed; TInt iSel, iPage, iSlot, iFrameUs, iDueUs; TUint32 iLastMs;
     CFbsBitmap* iMenuBmp; CFbsBitmapDevice* iMenuDev; CFbsBitGc* iMenuGc; CFont* iFont; CFont* iTiny;
-    TBuf<80> iName; TBuf<40> iNote; TInt iFrames; TBool iWait; TInt iBtn, iCount, iShownFps, iShownDrawn, iFpsW; TBool iRemake; TBool iToast; TUint32 iToastMs; TInt32 iCap[64]; TInt iCaps; TInt iLastDrawn; TUint32 iStatMs;
+    TBuf<80> iName; TBuf<40> iNote; TInt iFrames; TBool iWait; TInt iBtn, iCount, iShownFps, iShownDrawn, iFpsW, iVolW; TBool iRemake; TBool iToast; TUint32 iToastMs; TInt32 iCap[64]; TInt iCaps; TInt iLastDrawn; TUint32 iStatMs;
     };
