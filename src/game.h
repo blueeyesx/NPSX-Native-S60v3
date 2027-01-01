@@ -473,7 +473,7 @@ private:
         if (aId >= 100)
             {
             TInt b = aId - 100, k = gUser[KBtn[b]];
-            TBuf<12> n, d; n.Copy(TPtrC8((const TUint8*)KBtnName[gLang][b])); d.Copy(TPtrC8((const TUint8*)(IsQwerty() ? KDefQw[gLang][b] : KDefPad[gLang][b])));
+            TBuf<24> n, d; n.Copy(TPtrC8((const TUint8*)KBtnName[gLang][b])); d.Copy(TPtrC8((const TUint8*)(IsQwerty() ? KDefQw[gLang][b] : KDefPad[gLang][b])));
             aText.Format(_L("%S: "), &n);
             if (k >= KVolUp && k <= KRew) { TBuf<8> m; m.Copy(TPtrC8((const TUint8*)KMediaName[k - KVolUp])); aText.Append(m); }
             else if (k == EStdKeyDevice1) aText.Append(TX("SK Kanan", "Right SK"));
