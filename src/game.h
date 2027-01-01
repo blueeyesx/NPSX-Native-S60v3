@@ -145,6 +145,7 @@ public:
     ~CMediaKeys() { if (iTimer) iTimer->Cancel(); delete iTimer; delete iSelector; }
     void MrccatoCommand(TRemConCoreApiOperationId aOp, TRemConCoreApiButtonAction aAct)
         {
+        TBuf8<40> l; l.Format(_L8("remcon: op %d aksi %d"), TInt(aOp), TInt(aAct)); Log(l);
         TInt k;
         switch (aOp)
             {
@@ -208,6 +209,7 @@ public:
         Log(_L8("game: layar siap"));
         TRAPD(mediaErr, iMedia = CMediaKeys::NewL(this));   // gagal = hanya tombol media yang tidak aktif
         if (mediaErr != KErrNone) Log(_L8("game: RemCon gagal"));
+        CaptureKeys();
         TBuf8<KMaxFileName + 1> path;
         for (TInt i = 0; i < aPath.Length(); i++) path.Append(aPath[i]);   // nama ASCII
         retro_set_environment(EnvCb); retro_set_video_refresh(VideoCb);
@@ -242,6 +244,7 @@ public:
     ~CGame()
         {
         delete iMedia;
+        for (TInt c = 0; c < iCaps; c++) iCoeEnv->RootWin().CancelCaptureKeyUpAndDowns(iCap[c]);
         delete iIdle;
         npsx_audio_close();
         if (iLoaded) retro_unload_game();
@@ -265,9 +268,26 @@ public:
         iBmp->LockHeap(); Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4); iBmp->UnlockHeap();
         if (iMenu) RenderMenu();
         }
+    void CaptureKeys()   // perlu izin SwEvent (HP di-hack): rebut tombol media/Galeri dari sistem
+        {
+        // Application0 (tombol Menu), Device0-3 dan Call/End sengaja tidak direbut
+        static const TInt range[][2] = { { EStdKeyApplication1, EStdKeyApplicationF }, { EStdKeyDevice4, EStdKeyDeviceF },
+                                         { EStdKeyApplication10, EStdKeyApplication27 } };
+        TInt err = KErrNone;
+        iCaps = 0;
+        for (TInt r = 0; r < 3; r++)
+            for (TInt k = range[r][0]; k <= range[r][1] && iCaps < 64; k++)
+                {
+                TInt32 h = iCoeEnv->RootWin().CaptureKeyUpAndDowns(k, 0, 0, 100);
+                if (h >= 0) iCap[iCaps++] = h; else err = h;
+                }
+        TBuf8<48> l; l.Format(_L8("rebut tombol: %d berhasil, err %d"), iCaps, err); Log(l);
+        }
     TKeyResponse OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         {
         TInt s = aKey.iScanCode;
+        if (aType == EEventKeyDown && s < 1000)
+            { TBuf8<32> l; l.Format(_L8("tombol: kode %d"), s); Log(l); }   // untuk mencari kode tombol media
         if (aType == EEventKeyDown && s >= 'A' && s <= 'Z' && !(gUser[14] & 1))
             { gUser[14] |= 1; KeyFile(ETrue); }   // keypad angka tidak pernah mengirim huruf
         TBool mapped = EFalse;
@@ -736,5 +756,5 @@ private:
         }
     CFbsBitmap* iBmp; CIdle* iIdle; TCallBack iDoneCb; TBool iQuit, iInit, iLoaded, iMenu, iArmed; TInt iSel, iPage, iSlot, iFrameUs, iDueUs; TUint32 iLastMs;
     CFbsBitmap* iMenuBmp; CFbsBitmapDevice* iMenuDev; CFbsBitGc* iMenuGc; CFont* iFont; CFont* iTiny;
-    TBuf<80> iName; TBuf<40> iNote; TInt iFrames; TBool iWait; TInt iBtn, iCount, iShownFps, iShownDrawn, iFpsW; TBool iRemake; TBool iToast; TUint32 iToastMs; CMediaKeys* iMedia; TInt iLastDrawn; TUint32 iStatMs;
+    TBuf<80> iName; TBuf<40> iNote; TInt iFrames; TBool iWait; TInt iBtn, iCount, iShownFps, iShownDrawn, iFpsW; TBool iRemake; TBool iToast; TUint32 iToastMs; CMediaKeys* iMedia; TInt32 iCap[64]; TInt iCaps; TInt iLastDrawn; TUint32 iStatMs;
     };
