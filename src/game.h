@@ -87,22 +87,23 @@ struct TMeter
     ~TMeter() { iSum += User::NTickCount() - iStart; }
     TUint32& iSum; TUint32 iStart;
     };
-// contoh 16x16 titik: apakah seluruh frame hitam?
+// contoh 16x16 titik: apakah frame (hampir) seluruhnya gelap? sisa sprite kecil diabaikan
 static TBool IsBlack(const void* d, unsigned w, unsigned h, size_t pitch)
     {
+    TInt lit = 0;
     for (unsigned j = 0; j < 16; j++)
         {
         const TUint8* row = (const TUint8*)d + ((2 * j + 1) * h / 32) * pitch;
         for (unsigned i = 0; i < 16; i++)
             {
             unsigned x = (2 * i + 1) * w / 32;
-            TUint32 c = gXrgb ? (((const TUint32*)row)[x] & 0x00F8F8F8) : (((const TUint16*)row)[x] & 0xF7DE);
-            if (c) return EFalse;
+            TUint32 c = gXrgb ? (((const TUint32*)row)[x] & 0x00E0E0E0) : (((const TUint16*)row)[x] & 0xE71C);   // tiap warna < 32
+            if (c && ++lit > 20) return EFalse;   // >8% titik terang = frame biasa
             }
         }
     return ETrue;
     }
-static TInt gHold; static TBool gBlackShown;   // tahan kedip hitam sesaat (+-1/3 detik)
+static TInt gHold; static TBool gBlackShown;   // tahan kedip hitam sesaat (+-1 detik)
 static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     {
     if (!gOut) return;
@@ -116,7 +117,7 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     if (!IsBlack(d, w, h, pitch)) { gHold = 0; gBlackShown = EFalse; }
     else if (!gBlackShown)
         {
-        if (gHold == 0) { gHold = 20; return; }
+        if (gHold == 0) { gHold = 45; return; }
         if (--gHold > 0) return;
         gBlackShown = ETrue;
         }
