@@ -120,6 +120,7 @@ public:
     void ConstructL(const TRect& aRect)
         {
         CreateWindowL();
+        Window().SetBackgroundColor();   // tanpa hapus latar = tidak kedip
         iTick = CPeriodic::NewL(CActive::EPriorityStandard);
         CWsScreenDevice* d = iCoeEnv->ScreenDevice();
         TFontSpec f1(_L("Nokia Sans S60"), 19);
@@ -633,4 +634,4 @@ class CNpsxApp : public CAknApplication
     CApaDocument* CreateDocumentL() { return new (ELeave) CNpsxDoc(*this); }
     };
 static CApaApplication* NewApp() { return new CNpsxApp; }
-GLDEF_C TInt E32Main() { Log(_L8("mulai - build v21"), ETrue); return EikStart::RunApplication(NewApp); }
+GLDEF_C TInt E32Main() { Log(_L8("mulai - build v22"), ETrue); return EikStart::RunApplication(NewApp); }

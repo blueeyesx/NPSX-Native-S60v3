@@ -15,7 +15,7 @@ extern "C" void npsx_trace(const char* aMsg)   // dipanggil dari core
 static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 2; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb; static TBool gDrc; static TBool gReverb; static TBool gInterp;
 // orientasi: 0 Auto, 1 Potret, 2 Landscape, 3 Landscape terbalik, 4 Potret terbalik
 static TInt gOrient = 0; static TBool gOrientKey = ETrue; static TInt gClock = 0;
-static TBool gAutoSkip = ETrue, gFps = ETrue; static TInt gDrawn;
+static TBool gAutoSkip = ETrue, gFps = ETrue; static TInt gDrawn, gSeq;
 static TInt gUser[16];   // tombol pengganti per id libretro, 0 = bawaan
 static const TInt KBtn[14] = { 4,5,6,7, 0,8,1,9, 10,12,11,13, 2,3 };
 // baris 0 = English, baris 1 = Bahasa Indonesia
@@ -90,7 +90,7 @@ struct TMeter
 static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     {
     if (!d || !gOut || !w || !h) return;
-    gDrawn++;
+    gDrawn++; gSeq++;
     TMeter meter(gTVideo);
     TInt dw = gW, dh = gW * 3 / 4;              // pas 4:3 di layar
     if (dh > gH) { dh = gH; dw = gH * 4 / 3; }
@@ -227,7 +227,8 @@ public:
         Log(_L8("game: mulai")); iFrames = 0;
         KeyFile(EFalse); CfgFile(EFalse); iShownFps = 0; iCount = 0; gDrawn = 0; iFpsW = 0; iStatMs = User::NTickCount(); iVolW = 0;
         iDoneCb = aDone; gFlip = aFlip; gPad = 0; gXrgb = EFalse;
-        CreateWindowL(); Log(_L8("game: window ok")); SetRect(aRect); Log(_L8("game: rect ok"));
+        CreateWindowL(); Window().SetBackgroundColor();   // tanpa hapus latar = tidak kedip
+        Log(_L8("game: window ok")); SetRect(aRect); Log(_L8("game: rect ok"));
         iBmp = new (ELeave) CFbsBitmap;
         User::LeaveIfError(iBmp->Create(Size(), EColor16MU));
         Log(_L8("game: bitmap ok"));
@@ -809,7 +810,7 @@ private:
                 }
             }
         g->iBmp->UnlockHeap();
-        TBool fresh = gDrawn != g->iLastDrawn; g->iLastDrawn = gDrawn;
+        TBool fresh = gSeq != g->iLastDrawn; g->iLastDrawn = gSeq;
         TBool cleared = EFalse;
         if (g->iToast && User::NTickCount() - g->iToastMs > 1500)
             {
@@ -829,7 +830,7 @@ private:
             {
             TMeter meter(gTDraw);
             g->DrawNow();
-            g->iCoeEnv->WsSession().Flush();
+            g->iCoeEnv->WsSession().Finish();   // tunggu layar selesai sebelum bitmap ditimpa
             }
         return 1;
         }
