@@ -33,6 +33,9 @@ void* npsx_jit_alloc(unsigned size)
     npsx_trace("jit: chunk ok");
     g_base = g_chunk.Base();
     g_size = sz;
+    // Symbian tidak mengisi chunk baru dengan nol; tabel trampoline core harus kosong
+    memset(g_base, 0, g_size + KVeneerBytes);
+    User::IMB_Range(g_base, g_base + g_size);
     g_veneers = 0;
     return g_base;
 }
