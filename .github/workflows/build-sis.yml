@@ -260,10 +260,10 @@ jobs:
               trap "cat /work/openssl.log 2>/dev/null || true" EXIT
               command -v openssl
               for ed in FP2 MEDIA; do
-                if [ "$ed" = MEDIA ]; then name=NPSX-S60v3-media-patch.sis; caps=--caps=SwEvent; else name=NPSX-S60v3.sis; caps=; fi
+                if [ "$ed" = MEDIA ]; then name=NPSX-S60v3-media-patch.sis; else name=NPSX-S60v3.sis; fi
                 python /ensymble/ensymble.py simplesis \
                   --uid='"$UID3"' --version=0.1.0 --lang=EN \
-                  --caption=NPSX --vendor=NRetro $caps "$ed" "$name"
+                  --caption=NPSX --vendor=NRetro "$ed" "$name"
               done
               chown -R "$HOST_UID:$HOST_GID" /work
             '
