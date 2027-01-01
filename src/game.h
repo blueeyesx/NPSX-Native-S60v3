@@ -12,10 +12,10 @@
 extern "C" void npsx_trace(const char* aMsg)   // dipanggil dari core
     { Log(TPtrC8((const TUint8*)aMsg)); }
 
-static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 2; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb; static TBool gDrc; static TBool gReverb; static TBool gInterp;
+static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 0; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb; static TBool gDrc; static TBool gReverb; static TBool gInterp;
 // orientasi: 0 Auto, 1 Potret, 2 Landscape, 3 Landscape terbalik, 4 Potret terbalik
 static TInt gOrient = 0; static TBool gOrientKey = ETrue; static TInt gClock = 0;
-static TBool gAutoSkip = ETrue, gFps = ETrue; static TInt gDrawn, gSeq;
+static TBool gAutoSkip = EFalse, gFps = ETrue; static TInt gDrawn, gSeq;
 static TInt gUser[16];   // tombol pengganti per id libretro, 0 = bawaan
 static const TInt KBtn[14] = { 4,5,6,7, 0,8,1,9, 10,12,11,13, 2,3 };
 // baris 0 = English, baris 1 = Bahasa Indonesia
@@ -205,18 +205,19 @@ private:
 // pengaturan menu disimpan agar tidak kembali ke bawaan (orientasi tidak ikut)
 static void CfgFile(TBool aSave)
     {
-    TInt32 c[12] = { 1, gDrc, gClock, gSkip, gAutoSkip, gFps, gFull, gVol, gStretch, gReverb, gInterp, 0 };
+    TInt32 c[12] = { 2, gDrc, gClock, gSkip, gAutoSkip, gFps, gFull, gVol, gStretch, gReverb, gInterp, 0 };
     RFs& fs = CEikonEnv::Static()->FsSession(); RFile f;
     TPtr8 p(reinterpret_cast<TUint8*>(c), sizeof(c), sizeof(c));
     _LIT(K, "E:\\PS1\\npsx.cfg");
     if (aSave) { fs.MkDirAll(K); if (f.Replace(fs, K, EFileWrite) == KErrNone) { f.Write(p); f.Close(); } return; }
     if (f.Open(fs, K, EFileRead) != KErrNone) return;
-    TBool ok = f.Read(p) == KErrNone && p.Length() == sizeof(c) && c[0] == 1;
+    TBool ok = f.Read(p) == KErrNone && p.Length() == sizeof(c) && (c[0] == 1 || c[0] == 2);
     f.Close();
     if (!ok) return;
     gDrc = c[1] != 0; gClock = Max(0, Min(4, TInt(c[2]))); gSkip = Max(0, Min(4, TInt(c[3])));
     gAutoSkip = c[4] != 0; gFps = c[5] != 0; gFull = c[6] != 0; gVol = Max(0, Min(400, TInt(c[7])));
     gStretch = c[8] != 0; gReverb = c[9] != 0; gInterp = c[10] != 0;
+    if (c[0] == 1) { gSkip = 0; gAutoSkip = EFalse; }   // cfg lama: matikan frameskip (penyebab kedip)
     }
 
 class CGame : public CCoeControl
