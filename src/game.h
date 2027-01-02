@@ -12,7 +12,7 @@
 extern "C" void npsx_trace(const char* aMsg)   // dipanggil dari core
     { Log(TPtrC8((const TUint8*)aMsg)); }
 
-static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 0; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb; static TBool gDrc; static TBool gReverb; static TBool gInterp; static TBool gNoLight, gNoBlend; static TBool gIlace;   // interlace: hanya baris genap digambar
+static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 0; static TBool gChanged; static TBool gFlip; static TInt gFull;   /* aspek: 0 = 4:3, 1 = layar penuh, 2 = 1:1 */  static TUint32 gPad; static TBool gXrgb; static TBool gDrc; static TBool gReverb; static TBool gInterp; static TBool gNoLight, gNoBlend; static TBool gIlace;   // interlace: hanya baris genap digambar
 // orientasi: 0 Auto, 1 Potret, 2 Landscape, 3 Landscape terbalik, 4 Potret terbalik
 static TInt gOrient = 0; static TBool gOrientKey = ETrue; static TInt gClock = 0;
 static TBool gAutoSkip = EFalse, gFps = ETrue; static TInt gDrawn, gSeq;
@@ -179,7 +179,8 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     TMeter meter(gTVideo);
     TInt dw = gW, dh = gW * 3 / 4;              // pas 4:3 di layar
     if (dh > gH) { dh = gH; dw = gH * 4 / 3; }
-    if (gFull) { dw = gW; dh = gH; }
+    if (gFull == 1) { dw = gW; dh = gH; }
+    if (gFull == 2) dw = dh = Min(240, Min(gW, gH));   // 1:1
     TInt ox = (gW - dw) / 2, oy = (gH - dh) / 2, du = (w << 16) / dw;
     const TInt step = gFlip ? -1 : 1;
     const TUint32 dv = (h << 16) / dh;
@@ -302,7 +303,7 @@ static void CfgFile(TBool aSave)
     f.Close();
     if (!ok) return;
     gDrc = c[1] != 0; gClock = Max(0, Min(4, TInt(c[2]))); gSkip = Max(0, Min(4, TInt(c[3])));
-    gAutoSkip = c[4] != 0; gFps = c[5] != 0; gFull = c[6] != 0; gVol = Max(0, Min(400, TInt(c[7])));
+    gAutoSkip = c[4] != 0; gFps = c[5] != 0; gFull = Max(0, Min(2, TInt(c[6]))); gVol = Max(0, Min(400, TInt(c[7])));
     gStretch = c[8] != 0; gReverb = c[9] != 0; gInterp = c[10] != 0; gIlace = (c[11] & 1) != 0; gNoLight = (c[11] & 2) != 0; gNoBlend = (c[11] & 4) != 0;
     if (c[0] == 1) { gSkip = 0; gAutoSkip = EFalse; }   // cfg lama: matikan frameskip (penyebab kedip)
     }
@@ -576,7 +577,7 @@ private:
         else if (id == ELang) { gUser[14] ^= 2; KeyFile(ETrue); }
         else if (id == EReverb) { gReverb = !gReverb; gChanged = ETrue; }
         else if (id == EInterp) { gInterp = !gInterp; gChanged = ETrue; }
-        else if (id == EAspect) gFull = !gFull;
+        else if (id == EAspect) gFull = (gFull + aDir + 3) % 3;
         else if (id == EInterlace) { gIlace = !gIlace; gChanged = ETrue; }
         else if (id == ELight) { gNoLight = !gNoLight; gChanged = ETrue; }
         else if (id == EBlend) { gNoBlend = !gNoBlend; gChanged = ETrue; }
@@ -675,7 +676,8 @@ private:
             case EReverb: aText.Copy(gReverb ? _L("Reverb: ON") : _L("Reverb: OFF")); break;
             case EInterp: aText.Copy(gInterp ? TX("Interpolasi suara: ON", "Sound interpolation: ON") : TX("Interpolasi suara: OFF", "Sound interpolation: OFF")); break;
             case EFpsShow: aText.Copy(gFps ? TX("Tampilkan FPS: ON", "Show FPS: ON") : TX("Tampilkan FPS: OFF", "Show FPS: OFF")); break;
-            case EAspect: aText.Copy(gFull ? TX("Aspect Ratio: Layar penuh", "Aspect Ratio: Full screen") : _L("Aspect Ratio: 4:3")); break;
+            case EAspect: aText.Copy(gFull == 1 ? TX("Aspect Ratio: Layar penuh", "Aspect Ratio: Full screen")
+                                      : gFull == 2 ? TX("Aspect Ratio: 1:1 (240x240)", "Aspect Ratio: 1:1 (240x240)") : TX("Aspect Ratio: 4:3", "Aspect Ratio: 4:3")); break;
             default: aText.Copy(TX("<  Kembali", "<  Back")); break;
             }
         }
@@ -841,9 +843,18 @@ private:
         }
     void DrawFps()
         {
-        if (!gFull && (gH - gW * 3 / 4) / 2 >= 26)   // FPS di bidang hitam: bersihkan dulu agar tidak dobel
+        // FPS di bidang hitam: bersihkan dulu agar tidak dobel (hanya bagian di luar gambar)
+        TInt iw = gW, ih = gW * 3 / 4;
+        if (ih > gH) { ih = gH; iw = gH * 4 / 3; }
+        if (gFull == 2) iw = ih = Min(240, Min(gW, gH));
+        TInt cw = 0;
+        if (gFull != 1)
             {
-            const TInt cw = Min(gW - 12, 220);
+            if ((gH - ih) / 2 >= 26) cw = Min(gW - 12, 220);   // bidang hitam atas/bawah
+            else if ((gW - iw) / 2 > 6) cw = (gW - iw) / 2 - 6;   // bidang hitam kiri/kanan
+            }
+        if (cw > 0)
+            {
             TUint32* c = iBmp->DataAddress() + gStride * (gFlip ? gH - 26 : 6) + (gFlip ? gW - 6 - cw : 6);
             for (TInt y = 0; y < 20; y++, c += gStride) Mem::FillZ(c, cw * 4);
             }
