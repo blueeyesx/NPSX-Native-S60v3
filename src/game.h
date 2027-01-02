@@ -71,7 +71,10 @@ static bool EnvCb(unsigned cmd, void* data)
             else if (!strcmp(v->key, "pcsx_rearmed_frameskip_type")) v->value = "fixed_interval";
             else if (!strcmp(v->key, "pcsx_rearmed_frameskip_interval")) { static const char* const n[] = { "0", "1", "2", "3", "4" }; v->value = n[gSkip]; }
             if (!strcmp(v->key, "pcsx_rearmed_psxclock"))
-                { static const char* const c[] = { "auto", "30", "40", "50", "70" }; v->value = c[gClock]; }
+                { static const char* const c[] = { "auto", "30", "40", "50", "70" }; v->value = (!gDrc && gClock == 0) ? "30" : c[gClock]; }   // interpreter + Auto: 30% agar tidak terlalu lambat
+            // interpreter: lewati hitungan stall dan icache (hanya menambah beban)
+            if (!strcmp(v->key, "pcsx_rearmed_nostalls")) v->value = gDrc ? "disabled" : "enabled";
+            if (!strcmp(v->key, "pcsx_rearmed_icache_emulation") && !gDrc) v->value = "disabled";
             if (!strcmp(v->key, "pcsx_rearmed_gpu_unai_skipline")) v->value = gIlace ? "enabled" : "disabled";
             if (!strcmp(v->key, "pcsx_rearmed_gpu_unai_lighting")) v->value = gNoLight ? "disabled" : "enabled";
             if (!strcmp(v->key, "pcsx_rearmed_gpu_unai_blending")) v->value = gNoBlend ? "disabled" : "enabled";
