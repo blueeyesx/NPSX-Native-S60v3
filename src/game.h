@@ -158,6 +158,7 @@ static void CrashHandler(TExcType aType)   // ganti KERN-EXEC 3 dengan nama bagi
     }
 static const void* gHd; static unsigned gHw, gHh; static size_t gHp;   // frame yang sedang ditahan
 static TInt gHold; static TBool gBlackShown;   // tahan kedip hitam sesaat (+-1 detik)
+static TInt gOx, gOy;   // tepi gambar terakhir di layar
 static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     {
     if (!gOut) return;
@@ -194,6 +195,7 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
         du = 1 << 16; dv = 1 << 16;
         }
     TInt ox = (gW - dw) / 2, oy = (gH - dh) / 2;
+    gOx = ox; gOy = oy;
     static TInt lastW, lastH;   // ukuran gambar berubah: hapus sisa frame lama di bingkai
     if (dw != lastW || dh != lastH) { Mem::FillZ(gOut, gStride * gH * 4); lastW = dw; lastH = dh; }
     const TInt step = gFlip ? -1 : 1;
@@ -860,17 +862,9 @@ private:
     void DrawFps()
         {
         // FPS di bidang hitam: bersihkan dulu agar tidak dobel (hanya bagian di luar gambar)
-        TInt iw = gW, ih = gW * 3 / 4;
-        if (ih > gH) { ih = gH; iw = gH * 4 / 3; }
-        if (gFull == 2) iw = ih = Min(240, Min(gW, gH));
-        if (gFull == 3) { iw = Min(240, gW); ih = Min(iw * 5 / 6, gH); }
-        if (gFull == 4) { iw = Min(240, gW); ih = Min(240, gH); }
         TInt cw = 0;
-        if (gFull != 1)
-            {
-            if ((gH - ih) / 2 >= 26) cw = Min(gW - 12, 220);   // bidang hitam atas/bawah
-            else if ((gW - iw) / 2 > 6) cw = (gW - iw) / 2 - 6;   // bidang hitam kiri/kanan
-            }
+        if (gOy >= 26) cw = Min(gW - 12, 220);   // bidang hitam atas/bawah
+        else if (gOx > 6) cw = gOx - 6;          // bidang hitam kiri/kanan
         if (cw > 0)
             {
             TUint32* c = iBmp->DataAddress() + gStride * (gFlip ? gH - 26 : 6) + (gFlip ? gW - 6 - cw : 6);
