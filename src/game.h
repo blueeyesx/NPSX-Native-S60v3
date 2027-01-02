@@ -823,6 +823,12 @@ private:
         }
     void DrawFps()
         {
+        if (!gFull && (gH - gW * 3 / 4) / 2 >= 26)   // FPS di bidang hitam: bersihkan dulu agar tidak dobel
+            {
+            const TInt cw = Min(gW - 12, 220);
+            TUint32* c = iBmp->DataAddress() + gStride * (gFlip ? gH - 26 : 6) + (gFlip ? gW - 6 - cw : 6);
+            for (TInt y = 0; y < 20; y++, c += gStride) Mem::FillZ(c, cw * 4);
+            }
         DrawTag(0, 6, iFpsW);                              // FPS: kiri atas
         if (iToast) DrawTag(20, gW - 6 - iVolW, iVolW);    // volume: kanan atas
         }
