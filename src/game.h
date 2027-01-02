@@ -103,6 +103,35 @@ static TBool IsBlack(const void* d, unsigned w, unsigned h, size_t pitch)
         }
     return ETrue;
     }
+// jejak crash: 1 huruf = bagian yang sedang berjalan, dibaca saat aplikasi dibuka lagi
+_LIT(KJejak, "C:\\Data\\npsx_jejak.txt");
+static RFs gMfs; static RFile gMf; static TBool gMOpen;
+extern "C" void npsx_mark(int aStage)
+    {
+    if (!gMOpen)
+        {
+        if (gMfs.Connect() != KErrNone) return;
+        if (gMf.Replace(gMfs, KJejak, EFileWrite) != KErrNone) { gMfs.Close(); return; }
+        gMOpen = ETrue;
+        }
+    TBuf8<1> b; b.Append(TChar(aStage));
+    gMf.Write(0, b);
+    }
+static void LaporJejak()
+    {
+    RFs fs; if (fs.Connect() != KErrNone) return;
+    RFile f;
+    if (f.Open(fs, KJejak, EFileRead) == KErrNone)
+        {
+        TBuf8<1> b;
+        if (f.Read(b) == KErrNone && b.Length() == 1)
+            {
+            TBuf8<64> l; l.Format(_L8("jejak terakhir sesi lalu: %c"), TUint(b[0])); Log(l);
+            }
+        f.Close(); fs.Delete(KJejak);
+        }
+    fs.Close();
+    }
 extern "C" volatile int npsx_gpu_busy;
 static volatile TInt gStage;   // 0 layar/lain, 1 emulasi, 2 konversi video
 static void CrashHandler(TExcType aType)   // ganti KERN-EXEC 3 dengan nama bagian yang crash
@@ -133,7 +162,7 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
         gBlackShown = ETrue;
         }
     gDrawn++; gSeq++;
-    gStage = 2;
+    gStage = 2; npsx_mark('V');
     TMeter meter(gTVideo);
     TInt dw = gW, dh = gW * 3 / 4;              // pas 4:3 di layar
     if (dh > gH) { dh = gH; dw = gH * 4 / 3; }
@@ -166,7 +195,7 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
                 }
             }
         }
-    gStage = 1;
+    gStage = 1; npsx_mark('E');
     }
 extern "C" {
 int npsx_audio_open(int rate); void npsx_audio_close();
@@ -820,7 +849,7 @@ private:
         TBool trace = g->iFrames < 3;   // hanya 3 frame pertama
         if (trace) Log(_L8("frame: run"));
         User::SetExceptionHandler(CrashHandler, 0xffffffff);
-        { TMeter meter(gTRun); gStage = 1; retro_run(); gStage = 0; }
+        { TMeter meter(gTRun); gStage = 1; npsx_mark('E'); retro_run(); npsx_mark('A'); gStage = 0; }
         if (trace) { Log(_L8("frame: ok")); g->iFrames++; }
         g->iCount++;
         TUint32 span = User::NTickCount() - g->iStatMs;   // tick S60v3 = 1 ms
@@ -875,9 +904,11 @@ private:
         if (fresh || cleared)   // frame yang di-skip tidak perlu digambar ulang ke layar
             {
             TMeter meter(gTDraw);
+            npsx_mark('L');
             g->DrawNow();
             g->iCoeEnv->WsSession().Flush();
             g->iCoeEnv->WsSession().ResourceCount();   // panggilan sinkron: tunggu window server sebelum bitmap ditimpa
+            npsx_mark('I');
             }
         return 1;
         }
