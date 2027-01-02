@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "gpu.h"
+void npsx_mark(int stage);   /* NPSX: jejak crash (src/game.h) */
 volatile int npsx_gpu_busy;   /* NPSX: 1 = sedang menggambar (untuk laporan crash) */
 #include "gpu_timing.h"
 #include "gpu_async.h"
@@ -905,10 +906,10 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
                cycles_sum, cycles_last, &cmd, &vram_dirty);
     }
     else {
-      npsx_gpu_busy = 1;
+      npsx_gpu_busy = 1; npsx_mark('G');
       pos += renderer_do_cmd_list(data + pos, count - pos, gpu->ex_regs,
                cycles_sum, cycles_last, &cmd);
-      npsx_gpu_busy = 0;
+      npsx_gpu_busy = 0; npsx_mark('E');
       vram_dirty = 1;
     }
 
