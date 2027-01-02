@@ -165,7 +165,7 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
         gBlackShown = ETrue;
         }
     gDrawn++; gSeq++;
-    gStage = 2; npsx_mark('V');
+    gStage = 2;
     TMeter meter(gTVideo);
     TInt dw = gW, dh = gW * 3 / 4;              // pas 4:3 di layar
     if (dh > gH) { dh = gH; dw = gH * 4 / 3; }
@@ -198,7 +198,7 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
                 }
             }
         }
-    gStage = 1; npsx_mark('E');
+    gStage = 1;
     }
 extern "C" {
 int npsx_audio_open(int rate); void npsx_audio_close();
@@ -858,7 +858,7 @@ private:
         TBool trace = g->iFrames < 3;   // hanya 3 frame pertama
         if (trace) Log(_L8("frame: run"));
         User::SetExceptionHandler(CrashHandler, 0xffffffff);
-        { TMeter meter(gTRun); gStage = 1; npsx_mark('E'); retro_run(); npsx_mark('A'); gStage = 0; }
+        { TMeter meter(gTRun); gStage = 1; retro_run(); gStage = 0; }
         if (trace) { Log(_L8("frame: ok")); g->iFrames++; }
         g->iCount++;
         TUint32 span = User::NTickCount() - g->iStatMs;   // tick S60v3 = 1 ms
@@ -913,11 +913,9 @@ private:
         if (fresh || cleared)   // frame yang di-skip tidak perlu digambar ulang ke layar
             {
             TMeter meter(gTDraw);
-            npsx_mark('L');
             g->DrawNow();
             g->iCoeEnv->WsSession().Flush();
             g->iCoeEnv->WsSession().ResourceCount();   // panggilan sinkron: tunggu window server sebelum bitmap ditimpa
-            npsx_mark('I');
             }
         return 1;
         }
