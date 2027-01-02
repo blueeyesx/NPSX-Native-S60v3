@@ -224,6 +224,13 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
         sx = ((TInt)w - dw) / 2; sy0 = ((TInt)h - dh) / 2;
         du = 1 << 16; dv = 1 << 16;
         }
+    else if (gFull == 5)   // Portrait Crop Lebar: potong tengah 85% lebar sumber, mengisi penuh lebar 240
+        {
+        dw = Min(240, gW); dh = Min(dw * 15 / 17, gH);   // 240x211, proporsi tetap 4:3
+        TInt sw = w * 17 / 20;                           // 320 -> 272 (buang 24 piksel tiap sisi)
+        sx = ((TInt)w - sw) / 2;
+        du = (sw << 16) / dw; dv = (h << 16) / dh;
+        }
     TInt ox = (gW - dw) / 2, oy = (gH - dh) / 2;
     gOx = ox; gOy = oy;
     static TInt lastW, lastH;   // ukuran gambar berubah: hapus sisa frame lama di bingkai
@@ -349,7 +356,7 @@ static void CfgFile(TBool aSave)
     f.Close();
     if (!ok) return;
     gDrc = c[1] != 0; gClock = Max(0, Min(4, TInt(c[2]))); gSkip = Max(0, Min(4, TInt(c[3])));
-    gAutoSkip = c[4] != 0; gFps = c[5] != 0; gFull = Max(0, Min(4, TInt(c[6]))); gVol = Max(0, Min(400, TInt(c[7])));
+    gAutoSkip = c[4] != 0; gFps = c[5] != 0; gFull = Max(0, Min(5, TInt(c[6]))); gVol = Max(0, Min(400, TInt(c[7])));
     gStretch = c[8] != 0; gReverb = c[9] != 0; gInterp = c[10] != 0; gIlace = (c[11] & 1) != 0; gNoLight = (c[11] & 2) != 0; gNoBlend = (c[11] & 4) != 0; gShowBios = (c[11] & 8) != 0;
     if (c[0] == 1) { gSkip = 0; gAutoSkip = EFalse; }   // cfg lama: matikan frameskip (penyebab kedip)
     }
@@ -666,7 +673,7 @@ private:
         else if (id == ELang) { gUser[14] ^= 2; KeyFile(ETrue); }
         else if (id == EReverb) { gReverb = !gReverb; gChanged = ETrue; }
         else if (id == EInterp) { gInterp = !gInterp; gChanged = ETrue; }
-        else if (id == EAspect) gFull = (gFull + aDir + 5) % 5;
+        else if (id == EAspect) gFull = (gFull + aDir + 6) % 6;
         else if (id == EShowBios) gShowBios = !gShowBios;   // berlaku saat game dibuka lagi
         else if (id == EInterlace) { gIlace = !gIlace; gChanged = ETrue; }
         else if (id == ELight) { gNoLight = !gNoLight; gChanged = ETrue; }
@@ -785,7 +792,7 @@ private:
             case EInterp: aText.Copy(gInterp ? TX("Interpolasi suara: ON", "Sound interpolation: ON") : TX("Interpolasi suara: OFF", "Sound interpolation: OFF")); break;
             case EFpsShow: aText.Copy(gFps ? TX("Tampilkan FPS: ON", "Show FPS: ON") : TX("Tampilkan FPS: OFF", "Show FPS: OFF")); break;
             case EShowBios: aText.Copy(gShowBios ? TX("Tampilkan BIOS: ON", "Show BIOS: ON") : TX("Tampilkan BIOS: OFF", "Show BIOS: OFF")); break;
-            case EAspect: aText.Copy(gFull == 4 ? TPtrC(_L("Aspect Ratio: Portrait Native Crop (1:1)")) : gFull == 3 ? TPtrC(_L("Aspect Ratio: 6:5 (240x200)")) : gFull == 1 ? TX("Aspect Ratio: Layar penuh", "Aspect Ratio: Full screen")
+            case EAspect: aText.Copy(gFull == 5 ? TX("Aspect Ratio: Potrait Crop Lebar", "Aspect Ratio: Portrait Wide Crop") : gFull == 4 ? TPtrC(_L("Aspect Ratio: Portrait Native Crop (1:1)")) : gFull == 3 ? TPtrC(_L("Aspect Ratio: 6:5 (240x200)")) : gFull == 1 ? TX("Aspect Ratio: Layar penuh", "Aspect Ratio: Full screen")
                                       : gFull == 2 ? TX("Aspect Ratio: 1:1 (240x240)", "Aspect Ratio: 1:1 (240x240)") : TX("Aspect Ratio: 4:3", "Aspect Ratio: 4:3")); break;
             default: aText.Copy(TX("<  Kembali", "<  Back")); break;
             }
