@@ -93,6 +93,10 @@ struct TMeter
     ~TMeter() { iSum += User::NTickCount() - iStart; }
     TUint32& iSum; TUint32 iStart;
     };
+// porsi waktu GPU (dipanggil dari core di sekitar penggambaran)
+static TUint32 gGpuFrom, gGpuSum, gWinFrom;
+extern "C" void npsx_gpu_begin() { gGpuFrom = User::FastCounter(); }
+extern "C" void npsx_gpu_end() { gGpuSum += User::FastCounter() - gGpuFrom; }
 // contoh 16x16 titik: apakah frame (hampir) seluruhnya gelap? sisa sprite kecil diabaikan
 static TBool IsBlack(const void* d, unsigned w, unsigned h, size_t pitch)
     {
@@ -892,7 +896,12 @@ private:
                         TInt(frames * 1000 / ms), TInt(drawn * 1000 / ms), gSkip, TInt(gDrc),
                         TInt(emu * 1000 / TInt(ms)), TInt(gTVideo * 1000 / ms), TInt(gTAudio * 1000 / ms), TInt(gTDraw * 1000 / ms));
                     Log(l);
+                    const TUint32 win = User::FastCounter() - gWinFrom;
+                    l.Format(_L8("gpu: %d%% | interlace %d cahaya %d transparansi %d clock %d"),
+                        TInt(win >= 100 ? gGpuSum / (win / 100) : 0), TInt(gIlace), TInt(!gNoLight), TInt(!gNoBlend), gClock);
+                    Log(l);
                     }
+                gGpuSum = 0; gWinFrom = User::FastCounter();
                 ms = frames = drawn = 0; gTRun = gTVideo = gTAudio = gTDraw = 0;
                 }
             }
