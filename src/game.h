@@ -194,6 +194,8 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
         du = 1 << 16; dv = 1 << 16;
         }
     TInt ox = (gW - dw) / 2, oy = (gH - dh) / 2;
+    static TInt lastW, lastH;   // ukuran gambar berubah: hapus sisa frame lama di bingkai
+    if (dw != lastW || dh != lastH) { Mem::FillZ(gOut, gStride * gH * 4); lastW = dw; lastH = dh; }
     const TInt step = gFlip ? -1 : 1;
     TUint32 v = 0; TInt last = -1; TUint32* prev = NULL;
     for (TInt y = 0; y < dh; y++, v += dv)
