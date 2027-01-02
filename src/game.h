@@ -103,25 +103,37 @@ static TBool IsBlack(const void* d, unsigned w, unsigned h, size_t pitch)
         }
     return ETrue;
     }
+extern "C" volatile int npsx_gpu_busy;
+static volatile TInt gStage;   // 0 layar/lain, 1 emulasi, 2 konversi video
+static void CrashHandler(TExcType aType)   // ganti KERN-EXEC 3 dengan nama bagian yang crash
+    {
+    if (npsx_gpu_busy) User::Panic(_L("NPSX-GPU"), aType);
+    if (gStage == 2) User::Panic(_L("NPSX-VIDEO"), aType);
+    if (gStage == 1) User::Panic(_L("NPSX-EMU"), aType);
+    User::Panic(_L("NPSX-LAIN"), aType);
+    }
+static const void* gHd; static unsigned gHw, gHh; static size_t gHp;   // frame yang sedang ditahan
 static TInt gHold; static TBool gBlackShown;   // tahan kedip hitam sesaat (+-1 detik)
 static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     {
     if (!gOut) return;
     if (!d)
         {
-        if (gHold > 0 && --gHold == 0)   // hitamnya lama: memang disengaja game, tampilkan
-            { Mem::FillZ(gOut, gStride * gH * 4); gBlackShown = ETrue; gDrawn++; gSeq++; }
-        return;
+        if (gHold <= 0 || --gHold > 0) return;
+        gBlackShown = ETrue;   // gelapnya lama: tampilkan frame aslinya (tulisan tetap ada)
+        d = gHd; w = gHw; h = gHh; pitch = gHp;
         }
     if (!w || !h) return;
     if (!IsBlack(d, w, h, pitch)) { gHold = 0; gBlackShown = EFalse; }
     else if (!gBlackShown)
         {
-        if (gHold == 0) { gHold = 45; return; }
+        if (gHold == 0) gHold = 46;
+        gHd = d; gHw = w; gHh = h; gHp = pitch;
         if (--gHold > 0) return;
         gBlackShown = ETrue;
         }
     gDrawn++; gSeq++;
+    gStage = 2;
     TMeter meter(gTVideo);
     TInt dw = gW, dh = gW * 3 / 4;              // pas 4:3 di layar
     if (dh > gH) { dh = gH; dw = gH * 4 / 3; }
@@ -154,6 +166,7 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
                 }
             }
         }
+    gStage = 1;
     }
 extern "C" {
 int npsx_audio_open(int rate); void npsx_audio_close();
@@ -806,7 +819,8 @@ private:
         g->iBmp->LockHeap(); gOut = g->iBmp->DataAddress();
         TBool trace = g->iFrames < 3;   // hanya 3 frame pertama
         if (trace) Log(_L8("frame: run"));
-        { TMeter meter(gTRun); retro_run(); }
+        User::SetExceptionHandler(CrashHandler, 0xffffffff);
+        { TMeter meter(gTRun); gStage = 1; retro_run(); gStage = 0; }
         if (trace) { Log(_L8("frame: ok")); g->iFrames++; }
         g->iCount++;
         TUint32 span = User::NTickCount() - g->iStatMs;   // tick S60v3 = 1 ms
