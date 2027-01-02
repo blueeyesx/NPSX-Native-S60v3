@@ -12,7 +12,7 @@
 extern "C" void npsx_trace(const char* aMsg)   // dipanggil dari core
     { Log(TPtrC8((const TUint8*)aMsg)); }
 
-static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 0; static TBool gChanged; static TBool gFlip; static TInt gFull;   /* aspek: 0 = 4:3, 1 = layar penuh, 2 = 1:1, 3 = 6:5 */  static TUint32 gPad; static TBool gXrgb; static TBool gDrc; static TBool gReverb; static TBool gInterp; static TBool gNoLight, gNoBlend; static TBool gShowBios;   static TBool gIlace;   // interlace: hanya baris genap digambar
+static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 0; static TBool gChanged; static TBool gFlip; static TInt gFull;   /* aspek: 0 = 4:3, 1 = layar penuh, 2 = 1:1, 3 = 6:5, 4 = Portrait Native Crop */  static TUint32 gPad; static TBool gXrgb; static TBool gDrc; static TBool gReverb; static TBool gInterp; static TBool gNoLight, gNoBlend; static TBool gShowBios;   static TBool gIlace;   // interlace: hanya baris genap digambar
 // orientasi: 0 Auto, 1 Potret, 2 Landscape, 3 Landscape terbalik, 4 Potret terbalik
 static TInt gOrient = 0; static TBool gOrientKey = ETrue; static TInt gClock = 0;
 static TBool gAutoSkip = EFalse, gFps = ETrue; static TInt gDrawn, gSeq;
@@ -183,20 +183,28 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     if (gFull == 1) { dw = gW; dh = gH; }
     if (gFull == 2) dw = dh = Min(240, Min(gW, gH));   // 1:1
     if (gFull == 3) { dw = Min(240, gW); dh = Min(dw * 5 / 6, gH); }   // 6:5 (240x200)
-    TInt ox = (gW - dw) / 2, oy = (gH - dh) / 2, du = (w << 16) / dw;
+    TInt sx = 0, sy0 = 0;
+    TInt du = (w << 16) / dw;
+    TUint32 dv = (h << 16) / dh;
+    if (gFull == 4)   // Portrait Native Crop: 1:1 pixel, potong tengah sumber tanpa scaling
+        {
+        dw = Min((TInt)w, gW); dh = Min((TInt)h, gH);
+        sx = ((TInt)w - dw) / 2; sy0 = ((TInt)h - dh) / 2;
+        du = 1 << 16; dv = 1 << 16;
+        }
+    TInt ox = (gW - dw) / 2, oy = (gH - dh) / 2;
     const TInt step = gFlip ? -1 : 1;
-    const TUint32 dv = (h << 16) / dh;
     TUint32 v = 0; TInt last = -1; TUint32* prev = NULL;
     for (TInt y = 0; y < dh; y++, v += dv)
         {
-        TInt sy = v >> 16;
+        TInt sy = sy0 + (v >> 16);
         if (gIlace) sy &= ~1;   // baris ganjil tidak digambar: pakai baris genap agar tidak bergaris
         TUint32* p = gOut + (gFlip ? (gH - 1 - oy - y) * gStride + gW - 1 - ox : (oy + y) * gStride + ox);
         TUint32* low = gFlip ? p - (dw - 1) : p;   // alamat terendah baris ini
         if (sy == last) { Mem::Copy(low, prev, dw * 4); prev = low; continue; }   // baris kembar: salin saja
         last = sy; prev = low;
         const TUint8* row = (const TUint8*)d + sy * pitch;
-        TUint32 u = 0;
+        TUint32 u = sx << 16;
         if (gXrgb)
             {
             const TUint32* in = (const TUint32*)row;
@@ -305,7 +313,7 @@ static void CfgFile(TBool aSave)
     f.Close();
     if (!ok) return;
     gDrc = c[1] != 0; gClock = Max(0, Min(4, TInt(c[2]))); gSkip = Max(0, Min(4, TInt(c[3])));
-    gAutoSkip = c[4] != 0; gFps = c[5] != 0; gFull = Max(0, Min(3, TInt(c[6]))); gVol = Max(0, Min(400, TInt(c[7])));
+    gAutoSkip = c[4] != 0; gFps = c[5] != 0; gFull = Max(0, Min(4, TInt(c[6]))); gVol = Max(0, Min(400, TInt(c[7])));
     gStretch = c[8] != 0; gReverb = c[9] != 0; gInterp = c[10] != 0; gIlace = (c[11] & 1) != 0; gNoLight = (c[11] & 2) != 0; gNoBlend = (c[11] & 4) != 0; gShowBios = (c[11] & 8) != 0;
     if (c[0] == 1) { gSkip = 0; gAutoSkip = EFalse; }   // cfg lama: matikan frameskip (penyebab kedip)
     }
@@ -579,7 +587,7 @@ private:
         else if (id == ELang) { gUser[14] ^= 2; KeyFile(ETrue); }
         else if (id == EReverb) { gReverb = !gReverb; gChanged = ETrue; }
         else if (id == EInterp) { gInterp = !gInterp; gChanged = ETrue; }
-        else if (id == EAspect) gFull = (gFull + aDir + 4) % 4;
+        else if (id == EAspect) gFull = (gFull + aDir + 5) % 5;
         else if (id == EShowBios) gShowBios = !gShowBios;   // berlaku saat game dibuka lagi
         else if (id == EInterlace) { gIlace = !gIlace; gChanged = ETrue; }
         else if (id == ELight) { gNoLight = !gNoLight; gChanged = ETrue; }
@@ -680,7 +688,7 @@ private:
             case EInterp: aText.Copy(gInterp ? TX("Interpolasi suara: ON", "Sound interpolation: ON") : TX("Interpolasi suara: OFF", "Sound interpolation: OFF")); break;
             case EFpsShow: aText.Copy(gFps ? TX("Tampilkan FPS: ON", "Show FPS: ON") : TX("Tampilkan FPS: OFF", "Show FPS: OFF")); break;
             case EShowBios: aText.Copy(gShowBios ? TX("Tampilkan BIOS: ON", "Show BIOS: ON") : TX("Tampilkan BIOS: OFF", "Show BIOS: OFF")); break;
-            case EAspect: aText.Copy(gFull == 3 ? TPtrC(_L("Aspect Ratio: 6:5 (240x200)")) : gFull == 1 ? TX("Aspect Ratio: Layar penuh", "Aspect Ratio: Full screen")
+            case EAspect: aText.Copy(gFull == 4 ? TPtrC(_L("Aspect Ratio: Portrait Native Crop (1:1)")) : gFull == 3 ? TPtrC(_L("Aspect Ratio: 6:5 (240x200)")) : gFull == 1 ? TX("Aspect Ratio: Layar penuh", "Aspect Ratio: Full screen")
                                       : gFull == 2 ? TX("Aspect Ratio: 1:1 (240x240)", "Aspect Ratio: 1:1 (240x240)") : TX("Aspect Ratio: 4:3", "Aspect Ratio: 4:3")); break;
             default: aText.Copy(TX("<  Kembali", "<  Back")); break;
             }
@@ -852,6 +860,7 @@ private:
         if (ih > gH) { ih = gH; iw = gH * 4 / 3; }
         if (gFull == 2) iw = ih = Min(240, Min(gW, gH));
         if (gFull == 3) { iw = Min(240, gW); ih = Min(iw * 5 / 6, gH); }
+        if (gFull == 4) { iw = Min(240, gW); ih = Min(240, gH); }
         TInt cw = 0;
         if (gFull != 1)
             {
