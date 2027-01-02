@@ -115,7 +115,8 @@ extern "C" void npsx_mark(int aStage)
         gMOpen = ETrue;
         }
     TBuf8<4> b;
-    if (aStage & 0x100) b.Format(_L8("G%02x "), aStage & 0xFF);   // G + jenis perintah GPU
+    if (aStage & 0x10000) b.Format(_L8("D%03x"), aStage & 0xFFF);
+    else if (aStage & 0x100) b.Format(_L8("G%02x "), aStage & 0xFF);   // G + jenis perintah GPU
     else b.Format(_L8("%c   "), aStage);
     gMf.Write(0, b);
     }
