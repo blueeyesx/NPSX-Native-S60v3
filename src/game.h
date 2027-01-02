@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "libretro.h"
+#include "blit565.h"
 
 extern "C" void npsx_trace(const char* aMsg)   // dipanggil dari core
     { Log(TPtrC8((const TUint8*)aMsg)); }
@@ -213,7 +214,8 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
         else
             {
             const TUint16* in = (const TUint16*)row;
-            for (TInt x = 0; x < dw; x++, p += step, u += du)
+            if (!gFlip) npsx_row565(p, in, u, du, dw);   // jalur cepat Assembly
+            else for (TInt x = 0; x < dw; x++, p += step, u += du)
                 {
                 TUint32 c = in[u >> 16];
                 *p = ((c & 0xF800) << 8) | ((c & 0x07E0) << 5) | ((c & 0x001F) << 3);
