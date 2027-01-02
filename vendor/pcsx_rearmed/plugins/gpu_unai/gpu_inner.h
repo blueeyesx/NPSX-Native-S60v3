@@ -44,8 +44,7 @@
 #include "compiler_features.h"
 #ifdef __arm__
 #include "gpu_arm.h"
-#include "gpu_inner_blend_arm.h"
-#include "gpu_inner_light_arm.h"
+// NPSX: blend/lighting assembly dimatikan (tes crash Gf1), pakai versi C
 #endif
 #ifndef gpuBlending // gpuBlendingARM
 #define gpuBlending gpuBlendingGeneric

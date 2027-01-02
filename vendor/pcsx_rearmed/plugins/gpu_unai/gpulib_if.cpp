@@ -345,7 +345,7 @@ int renderer_do_cmd_list(u32 *list_, int list_len, uint32_t *ex_regs,
         }
 
         PP driver = gpuPolySpanDrivers[driver_idx];
-        npsx_mark(0x1F1); npsx_prev = ~0u;   // NPSX: F1 = jalur poligon 2c
+        npsx_mark(0x10000 | driver_idx); npsx_prev = ~0u;   // NPSX: Dxxx = jenis penggambar poligon 2c
         gpuDrawPolyFT(packet, driver, true); // is_quad = true
         gput_sum(cpu_cycles_sum, cpu_cycles, gput_quad_base_t());
       } break;
