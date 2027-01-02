@@ -114,7 +114,9 @@ extern "C" void npsx_mark(int aStage)
         if (gMf.Replace(gMfs, KJejak, EFileWrite) != KErrNone) { gMfs.Close(); return; }
         gMOpen = ETrue;
         }
-    TBuf8<1> b; b.Append(TChar(aStage));
+    TBuf8<4> b;
+    if (aStage & 0x100) b.Format(_L8("G%02x "), aStage & 0xFF);   // G + jenis perintah GPU
+    else b.Format(_L8("%c   "), aStage);
     gMf.Write(0, b);
     }
 static void LaporJejak()
@@ -123,10 +125,10 @@ static void LaporJejak()
     RFile f;
     if (f.Open(fs, KJejak, EFileRead) == KErrNone)
         {
-        TBuf8<1> b;
-        if (f.Read(b) == KErrNone && b.Length() == 1)
+        TBuf8<4> b;
+        if (f.Read(b) == KErrNone && b.Length() > 0)
             {
-            TBuf8<64> l; l.Format(_L8("jejak terakhir sesi lalu: %c"), TUint(b[0])); Log(l);
+            TBuf8<64> l; l.Format(_L8("jejak terakhir sesi lalu: %S"), &b); Log(l);
             }
         f.Close(); fs.Delete(KJejak);
         }
