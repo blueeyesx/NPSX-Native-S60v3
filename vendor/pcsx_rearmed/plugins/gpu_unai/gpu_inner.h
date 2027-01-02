@@ -805,13 +805,48 @@ endpolytext:
 	}
 }
 
+// NPSX: jalur cepat C++ untuk poligon bertekstur 4/8 bit tanpa transparansi/mask
+// (CF 0x20, 0x21, 0x40, 0x41): dua piksel per putaran, variabel seperlunya.
+template<int CF>
+static void NpsxPolyPal(const gpu_unai_t &gpu_unai, le16_t *pDst, u32 count)
+{
+	const u8 *tba = (const u8 *)gpu_unai.inn.TBA;
+	const le16_t *cba = gpu_unai.inn.CBA;
+	u32 u = gpu_unai.inn.u, v = gpu_unai.inn.v << 1;
+	const u32 du = gpu_unai.inn.u_inc, dv = (u32)gpu_unai.inn.v_inc << 1;
+	const u32 umask = gpu_unai.inn.mask_v00u & 0xff;
+	const u32 vmask = gpu_unai.inn.mask_v00u >> 13;
+	const u32 bgr = (CF & 1) ? gpu_unai.inn.bgr0888 : 0;
+#define NPSX_PIXEL(n) do { \
+		u32 tu = (u >> 10) & umask, tv = v & vmask, c; \
+		if ((CF & 0x60) == 0x20) c = (tba[tv + (tu >> 1)] >> ((tu & 1) << 2)) & 0xf; \
+		else c = tba[tv + tu]; \
+		u32 s = le16_to_u16(cba[c]); \
+		if (s) { \
+			if (CF & 1) s = gpuLightingTXT(s, bgr); \
+			pDst[n] = u16_to_le16(s); \
+		} \
+		u += du; v += dv; \
+	} while (0)
+	for (; count >= 2; count -= 2, pDst += 2) {
+		NPSX_PIXEL(0);
+		NPSX_PIXEL(1);
+	}
+	if (count)
+		NPSX_PIXEL(0);
+#undef NPSX_PIXEL
+}
+
 #ifdef __arm__
 template<int CF>
 static void PolySpanMaybeAsm(const gpu_unai_t &gpu_unai, le16_t *pDst, u32 count, s32 y)
 {
 #define DV(y) gpu_unai.DitherLut32[y & 3]
 	// NPSX: rutin poligon di gpu_arm.S membuat KERN-EXEC 3 (jejak D040), pakai versi C
-	gpuPolySpanFn<CF>(gpu_unai, pDst, count, y);
+	if (CF == 0x20 || CF == 0x21 || CF == 0x40 || CF == 0x41)
+		NpsxPolyPal<CF>(gpu_unai, pDst, count);
+	else
+		gpuPolySpanFn<CF>(gpu_unai, pDst, count, y);
 	return;
 	// [utx|Xbp]     - untextured, Xbpp
 	// l[0|1|g]      - modulation/lighting off|on|gouraud
