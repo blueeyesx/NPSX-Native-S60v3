@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "gpu.h"
+volatile int npsx_gpu_busy;   /* NPSX: 1 = sedang menggambar (untuk laporan crash) */
 #include "gpu_timing.h"
 #include "gpu_async.h"
 #include "../../libpcsxcore/gpu.h" // meh
@@ -904,8 +905,10 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
                cycles_sum, cycles_last, &cmd, &vram_dirty);
     }
     else {
+      npsx_gpu_busy = 1;
       pos += renderer_do_cmd_list(data + pos, count - pos, gpu->ex_regs,
                cycles_sum, cycles_last, &cmd);
+      npsx_gpu_busy = 0;
       vram_dirty = 1;
     }
 
