@@ -816,7 +816,13 @@ static void NpsxPolyPal(const gpu_unai_t &gpu_unai, le16_t *pDst, u32 count)
 	const u32 du = gpu_unai.inn.u_inc, dv = (u32)gpu_unai.inn.v_inc << 1;
 	const u32 umask = gpu_unai.inn.mask_v00u & 0xff;
 	const u32 vmask = gpu_unai.inn.mask_v00u >> 13;
-	const u32 bgr = (CF & 1) ? gpu_unai.inn.bgr0888 : 0;
+	u32 bgr = (CF & 1) ? gpu_unai.inn.bgr0888 : 0;
+	// gradasi (CF 0x80): warna dihitung sekali per 8 piksel, bukan tiap piksel
+	u16 r = 0, g = 0, b = 0, dr = 0, dg = 0, db = 0;
+	if (CF & 0x80) {
+		r = gpu_unai.inn.gCol.c.r; g = gpu_unai.inn.gCol.c.g; b = gpu_unai.inn.gCol.c.b;
+		dr = gpu_unai.inn.gInc.c.r; dg = gpu_unai.inn.gInc.c.g; db = gpu_unai.inn.gInc.c.b;
+	}
 #define NPSX_PIXEL(n) do { \
 		u32 tu = (u >> 10) & umask, tv = v & vmask, c; \
 		if ((CF & 0x60) == 0x20) c = (tba[tv + (tu >> 1)] >> ((tu & 1) << 2)) & 0xf; \
@@ -828,12 +834,25 @@ static void NpsxPolyPal(const gpu_unai_t &gpu_unai, le16_t *pDst, u32 count)
 		} \
 		u += du; v += dv; \
 	} while (0)
-	for (; count >= 2; count -= 2, pDst += 2) {
-		NPSX_PIXEL(0);
-		NPSX_PIXEL(1);
+	while (count) {
+		u32 n = count;
+		if (CF & 0x80) {
+			if (n > 8) n = 8;
+			const u32 h = n >> 1;   // warna di tengah blok
+			bgr = ((u32)(u16)(r + dr * h) >> 8) | ((u32)(u16)(g + dg * h) & 0xff00)
+			    | (((u32)(u16)(b + db * h) & 0xff00) << 8);
+			r += dr * n; g += dg * n; b += db * n;
+		}
+		count -= n;
+		for (; n >= 2; n -= 2, pDst += 2) {
+			NPSX_PIXEL(0);
+			NPSX_PIXEL(1);
+		}
+		if (n) {
+			NPSX_PIXEL(0);
+			pDst++;
+		}
 	}
-	if (count)
-		NPSX_PIXEL(0);
 #undef NPSX_PIXEL
 }
 
@@ -843,7 +862,7 @@ static void PolySpanMaybeAsm(const gpu_unai_t &gpu_unai, le16_t *pDst, u32 count
 {
 #define DV(y) gpu_unai.DitherLut32[y & 3]
 	// NPSX: rutin poligon di gpu_arm.S membuat KERN-EXEC 3 (jejak D040), pakai versi C
-	if (CF == 0x20 || CF == 0x21 || CF == 0x40 || CF == 0x41)
+	if (CF == 0x20 || CF == 0x21 || CF == 0x40 || CF == 0x41 || CF == 0xa1 || CF == 0xc1)
 		NpsxPolyPal<CF>(gpu_unai, pDst, count);
 	else
 		gpuPolySpanFn<CF>(gpu_unai, pDst, count, y);
@@ -933,7 +952,7 @@ typedef void (*PP)(const gpu_unai_t &gpu_unai, le16_t *pDst, u32 count, s32 y);
 	TN,            TN,            TN,            TA6((ub)|0xab),TN,            TN,            TN,            TI((ub)|0xaf), \
 	TN,            TN,            TN,            TI((ub)|0xb3), TN,            TN,            TN,            TI((ub)|0xb7), \
 	TN,            TN,            TN,            TI((ub)|0xbb), TN,            TN,            TN,            TI((ub)|0xbf), \
-	TN,            TI((ub)|0xc1), TN,            TI((ub)|0xc3), TN,            TI((ub)|0xc5), TN,            TI((ub)|0xc7), \
+	TN,            TA6((ub)|0xc1),TN,            TI((ub)|0xc3), TN,            TI((ub)|0xc5), TN,            TI((ub)|0xc7), \
 	TN,            TN,            TN,            TI((ub)|0xcb), TN,            TN,            TN,            TI((ub)|0xcf), \
 	TN,            TN,            TN,            TI((ub)|0xd3), TN,            TN,            TN,            TI((ub)|0xd7), \
 	TN,            TN,            TN,            TI((ub)|0xdb), TN,            TN,            TN,            TI((ub)|0xdf), \
