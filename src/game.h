@@ -12,7 +12,7 @@
 extern "C" void npsx_trace(const char* aMsg)   // dipanggil dari core
     { Log(TPtrC8((const TUint8*)aMsg)); }
 
-static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 0; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb; static TBool gDrc; static TBool gReverb; static TBool gInterp;
+static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 0; static TBool gChanged; static TBool gFlip; static TBool gFull; static TUint32 gPad; static TBool gXrgb; static TBool gDrc; static TBool gReverb; static TBool gInterp; static TBool gNoLight, gNoBlend; static TBool gIlace;   // interlace: hanya baris genap digambar
 // orientasi: 0 Auto, 1 Potret, 2 Landscape, 3 Landscape terbalik, 4 Potret terbalik
 static TInt gOrient = 0; static TBool gOrientKey = ETrue; static TInt gClock = 0;
 static TBool gAutoSkip = EFalse, gFps = ETrue; static TInt gDrawn, gSeq;
@@ -72,6 +72,9 @@ static bool EnvCb(unsigned cmd, void* data)
             else if (!strcmp(v->key, "pcsx_rearmed_frameskip_interval")) { static const char* const n[] = { "0", "1", "2", "3", "4" }; v->value = n[gSkip]; }
             if (!strcmp(v->key, "pcsx_rearmed_psxclock"))
                 { static const char* const c[] = { "auto", "30", "40", "50", "70" }; v->value = c[gClock]; }
+            if (!strcmp(v->key, "pcsx_rearmed_gpu_unai_skipline")) v->value = gIlace ? "enabled" : "disabled";
+            if (!strcmp(v->key, "pcsx_rearmed_gpu_unai_lighting")) v->value = gNoLight ? "disabled" : "enabled";
+            if (!strcmp(v->key, "pcsx_rearmed_gpu_unai_blending")) v->value = gNoBlend ? "disabled" : "enabled";
             if (!strcmp(v->key, "pcsx_rearmed_spu_reverb")) v->value = gReverb ? "enabled" : "disabled";
             if (!strcmp(v->key, "pcsx_rearmed_spu_interpolation")) v->value = gInterp ? "simple" : "off";
             return v->value != NULL;
@@ -93,7 +96,7 @@ static TBool IsBlack(const void* d, unsigned w, unsigned h, size_t pitch)
     TInt lit = 0;
     for (unsigned j = 0; j < 16; j++)
         {
-        const TUint8* row = (const TUint8*)d + ((2 * j + 1) * h / 32) * pitch;
+        const TUint8* row = (const TUint8*)d + (((2 * j + 1) * h / 32) & ~(gIlace ? 1u : 0u)) * pitch;
         for (unsigned i = 0; i < 16; i++)
             {
             unsigned x = (2 * i + 1) * w / 32;
@@ -177,6 +180,7 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     for (TInt y = 0; y < dh; y++, v += dv)
         {
         TInt sy = v >> 16;
+        if (gIlace) sy &= ~1;   // baris ganjil tidak digambar: pakai baris genap agar tidak bergaris
         TUint32* p = gOut + (gFlip ? (gH - 1 - oy - y) * gStride + gW - 1 - ox : (oy + y) * gStride + ox);
         TUint32* low = gFlip ? p - (dw - 1) : p;   // alamat terendah baris ini
         if (sy == last) { Mem::Copy(low, prev, dw * 4); prev = low; continue; }   // baris kembar: salin saja
@@ -281,7 +285,7 @@ private:
 // pengaturan menu disimpan agar tidak kembali ke bawaan (orientasi tidak ikut)
 static void CfgFile(TBool aSave)
     {
-    TInt32 c[12] = { 2, gDrc, gClock, gSkip, gAutoSkip, gFps, gFull, gVol, gStretch, gReverb, gInterp, 0 };
+    TInt32 c[12] = { 2, gDrc, gClock, gSkip, gAutoSkip, gFps, gFull, gVol, gStretch, gReverb, gInterp, (gIlace ? 1 : 0) | (gNoLight ? 2 : 0) | (gNoBlend ? 4 : 0) };
     RFs& fs = CEikonEnv::Static()->FsSession(); RFile f;
     TPtr8 p(reinterpret_cast<TUint8*>(c), sizeof(c), sizeof(c));
     _LIT(K, "E:\\PS1\\npsx.cfg");
@@ -292,7 +296,7 @@ static void CfgFile(TBool aSave)
     if (!ok) return;
     gDrc = c[1] != 0; gClock = Max(0, Min(4, TInt(c[2]))); gSkip = Max(0, Min(4, TInt(c[3])));
     gAutoSkip = c[4] != 0; gFps = c[5] != 0; gFull = c[6] != 0; gVol = Max(0, Min(400, TInt(c[7])));
-    gStretch = c[8] != 0; gReverb = c[9] != 0; gInterp = c[10] != 0;
+    gStretch = c[8] != 0; gReverb = c[9] != 0; gInterp = c[10] != 0; gIlace = (c[11] & 1) != 0; gNoLight = (c[11] & 2) != 0; gNoBlend = (c[11] & 4) != 0;
     if (c[0] == 1) { gSkip = 0; gAutoSkip = EFalse; }   // cfg lama: matikan frameskip (penyebab kedip)
     }
 
@@ -523,12 +527,12 @@ public:
         return EKeyWasConsumed;
         }
 private:
-    enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EDrc, EClock, EOrient, EOrientKey, EVolPreset, EVol, EStretch, EBack, EMap, EMapSel, EMapSet, EMapReset, EAutoSkip, EFpsShow, EReverb, EInterp, EModel, ELang };
-    TInt Count() const { return iPage == 0 ? 9 : iPage == 1 ? 9 : iPage == 2 ? 6 : 17; }
+    enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EDrc, EClock, EOrient, EOrientKey, EVolPreset, EVol, EStretch, EBack, EMap, EMapSel, EMapSet, EMapReset, EAutoSkip, EFpsShow, EReverb, EInterp, EModel, ELang, EInterlace, ELight, EBlend };
+    TInt Count() const { return iPage == 0 ? 9 : iPage == 1 ? 12 : iPage == 2 ? 6 : 17; }
     TInt IdAt(TInt i) const
         {
         static const TInt p0[] = { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EMap, ELang, EExit };
-        static const TInt p1[] = { ESkip, EAutoSkip, EFpsShow, EAspect, EDrc, EClock, EOrient, EOrientKey, EBack };
+        static const TInt p1[] = { ESkip, EAutoSkip, EFpsShow, EAspect, EDrc, EClock, EOrient, EOrientKey, EInterlace, ELight, EBlend, EBack };
         static const TInt p2[] = { EVolPreset, EVol, EStretch, EReverb, EInterp, EBack };
         if (iPage == 3) return i == 0 ? TInt(EModel) : i < 15 ? 99 + i : i == 15 ? TInt(EMapReset) : TInt(EBack);
         return iPage == 0 ? p0[i] : iPage == 1 ? p1[i] : p2[i];
@@ -566,6 +570,9 @@ private:
         else if (id == EReverb) { gReverb = !gReverb; gChanged = ETrue; }
         else if (id == EInterp) { gInterp = !gInterp; gChanged = ETrue; }
         else if (id == EAspect) gFull = !gFull;
+        else if (id == EInterlace) { gIlace = !gIlace; gChanged = ETrue; }
+        else if (id == ELight) { gNoLight = !gNoLight; gChanged = ETrue; }
+        else if (id == EBlend) { gNoBlend = !gNoBlend; gChanged = ETrue; }
         else if (id == EDrc) { gDrc = !gDrc; gChanged = ETrue; Log(gDrc ? _L8("dynarec: ON") : _L8("dynarec: OFF")); }
         else if (id == EClock) { gClock = (gClock + aDir + 5) % 5; gChanged = ETrue; }
         else if (id == EOrient) SetOrient((gOrient + aDir + 5) % 5);
@@ -655,6 +662,9 @@ private:
             case ELang: aText.Copy(TX("Bahasa: Bahasa Indonesia", "Language: English")); break;
             case EMapReset: aText.Copy(TX("Kembalikan default", "Restore defaults")); break;
             case EAutoSkip: aText.Copy(gAutoSkip ? _L("Frameskip Auto: ON") : _L("Frameskip Auto: OFF")); break;
+            case EInterlace: aText.Copy(gIlace ? _L("Interlace: ON") : _L("Interlace: OFF")); break;
+            case ELight: aText.Copy(gNoLight ? TX("Pencahayaan 3D: OFF", "3D lighting: OFF") : TX("Pencahayaan 3D: ON", "3D lighting: ON")); break;
+            case EBlend: aText.Copy(gNoBlend ? TX("Transparansi: OFF", "Transparency: OFF") : TX("Transparansi: ON", "Transparency: ON")); break;
             case EReverb: aText.Copy(gReverb ? _L("Reverb: ON") : _L("Reverb: OFF")); break;
             case EInterp: aText.Copy(gInterp ? TX("Interpolasi suara: ON", "Sound interpolation: ON") : TX("Interpolasi suara: OFF", "Sound interpolation: OFF")); break;
             case EFpsShow: aText.Copy(gFps ? TX("Tampilkan FPS: ON", "Show FPS: ON") : TX("Tampilkan FPS: OFF", "Show FPS: OFF")); break;
