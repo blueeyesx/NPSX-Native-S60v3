@@ -44,7 +44,8 @@
 #include "compiler_features.h"
 #ifdef __arm__
 #include "gpu_arm.h"
-// NPSX: blend/lighting assembly dimatikan (tes crash Gf1), pakai versi C
+#include "gpu_inner_blend_arm.h"
+#include "gpu_inner_light_arm.h"
 #endif
 #ifndef gpuBlending // gpuBlendingARM
 #define gpuBlending gpuBlendingGeneric
@@ -809,6 +810,9 @@ template<int CF>
 static void PolySpanMaybeAsm(const gpu_unai_t &gpu_unai, le16_t *pDst, u32 count, s32 y)
 {
 #define DV(y) gpu_unai.DitherLut32[y & 3]
+	// NPSX: rutin poligon di gpu_arm.S membuat KERN-EXEC 3 (jejak D040), pakai versi C
+	gpuPolySpanFn<CF>(gpu_unai, pDst, count, y);
+	return;
 	// [utx|Xbp]     - untextured, Xbpp
 	// l[0|1|g]      - modulation/lighting off|on|gouraud
 	// d[0|1]        - dither off/on
