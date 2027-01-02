@@ -218,11 +218,14 @@ static inline void textured_sprite(int &cpu_cycles_sum, int &cpu_cycles)
 
 extern const unsigned char cmd_lengths[256];
 
+extern "C" void npsx_mark(int stage);   /* NPSX: jejak crash */
+
 int renderer_do_cmd_list(u32 *list_, int list_len, uint32_t *ex_regs,
  int *cycles_sum_out, int *cycles_last, int *last_cmd)
 {
   int cpu_cycles_sum = 0, cpu_cycles = *cycles_last;
   u32 cmd = 0, len, i;
+  u32 npsx_prev = ~0u;
   le32_t *list = (le32_t *)list_;
   le32_t *list_start = list;
   le32_t *list_end = list + list_len;
@@ -241,6 +244,7 @@ int renderer_do_cmd_list(u32 *list_, int list_len, uint32_t *ex_regs,
       break;
     }
 
+    if (cmd != npsx_prev) { npsx_prev = cmd; npsx_mark(0x100 | cmd); }   // NPSX
     #define PRIM cmd
     gpu_unai.PacketBuffer.U4[0] = list[0];
     for (i = 1; i <= len; i++)
