@@ -12,7 +12,7 @@
 extern "C" void npsx_trace(const char* aMsg)   // dipanggil dari core
     { Log(TPtrC8((const TUint8*)aMsg)); }
 
-static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 0; static TBool gChanged; static TBool gFlip; static TInt gFull;   /* aspek: 0 = 4:3, 1 = layar penuh, 2 = 1:1 */  static TUint32 gPad; static TBool gXrgb; static TBool gDrc; static TBool gReverb; static TBool gInterp; static TBool gNoLight, gNoBlend; static TBool gIlace;   // interlace: hanya baris genap digambar
+static TUint32* gOut; static TInt gStride, gW, gH; static TInt gSkip = 0; static TBool gBios; static TBool g16; static TUint16* gOut16; static TInt gStride16; static TBool gChanged; static TBool gFlip; static TInt gFull;   /* aspek: 0 = 4:3, 1 = layar penuh, 2 = 1:1, 3 = 6:5 */  static TUint32 gPad; static TBool gXrgb; static TBool gDrc; static TBool gReverb; static TBool gInterp; static TBool gNoLight, gNoBlend; static TBool gIlace;   // interlace: hanya baris genap digambar
 // orientasi: 0 Auto, 1 Potret, 2 Landscape, 3 Landscape terbalik, 4 Potret terbalik
 static TInt gOrient = 0; static TBool gOrientKey = ETrue; static TInt gClock = 0;
 static TBool gAutoSkip = EFalse, gFps = ETrue; static TInt gDrawn, gSeq;
@@ -70,6 +70,7 @@ static bool EnvCb(unsigned cmd, void* data)
             if (!strcmp(v->key, "pcsx_rearmed_drc")) v->value = gDrc ? "enabled" : "disabled";
             else if (!strcmp(v->key, "pcsx_rearmed_frameskip_type")) v->value = "fixed_interval";
             else if (!strcmp(v->key, "pcsx_rearmed_frameskip_interval")) { static const char* const n[] = { "0", "1", "2", "3", "4" }; v->value = n[gSkip]; }
+            if (!strcmp(v->key, "pcsx_rearmed_show_bios_bootlogo")) v->value = gBios ? "enabled" : "disabled";
             if (!strcmp(v->key, "pcsx_rearmed_psxclock"))
                 { static const char* const c[] = { "auto", "30", "40", "50", "70" }; v->value = (!gDrc && gClock == 0) ? "30" : c[gClock]; }   // interpreter + Auto: 30% agar tidak terlalu lambat
             // interpreter: lewati hitungan stall dan icache (hanya menambah beban)
@@ -98,6 +99,30 @@ static TUint32 gGpuFrom, gGpuSum, gWinFrom;
 extern "C" void npsx_gpu_begin() { gGpuFrom = User::FastCounter(); }
 extern "C" void npsx_gpu_end() { gGpuSum += User::FastCounter() - gGpuFrom; }
 // contoh 16x16 titik: apakah frame (hampir) seluruhnya gelap? sisa sprite kecil diabaikan
+// konversi piksel: layar 32-bit (XRGB) atau 16-bit (RGB565)
+static inline void Put(TUint32* p, TUint16 c) { *p = ((c & 0xF800) << 8) | ((c & 0x07E0) << 5) | ((c & 0x001F) << 3); }
+static inline void Put(TUint32* p, TUint32 c) { *p = c; }
+static inline void Put(TUint16* p, TUint16 c) { *p = c; }
+static inline void Put(TUint16* p, TUint32 c) { *p = TUint16(((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F)); }
+template<class O, class I>
+static void Scale(O* aOut, TInt aStride, const I* d, unsigned w, unsigned h, size_t pitch, TInt dw, TInt dh, TInt ox, TInt oy)
+    {
+    const TInt step = gFlip ? -1 : 1;
+    const TUint32 du = (w << 16) / dw, dv = (h << 16) / dh;
+    TUint32 v = 0; TInt last = -1; O* prev = NULL;
+    for (TInt y = 0; y < dh; y++, v += dv)
+        {
+        TInt sy = v >> 16;
+        if (gIlace) sy &= ~1;   // baris ganjil tidak digambar: pakai baris genap agar tidak bergaris
+        O* p = aOut + (gFlip ? (gH - 1 - oy - y) * aStride + gW - 1 - ox : (oy + y) * aStride + ox);
+        O* low = gFlip ? p - (dw - 1) : p;   // alamat terendah baris ini
+        if (sy == last) { Mem::Copy(low, prev, dw * sizeof(O)); prev = low; continue; }   // baris kembar: salin saja
+        last = sy; prev = low;
+        const I* in = (const I*)((const TUint8*)d + sy * pitch);
+        TUint32 u = 0;
+        for (TInt x = 0; x < dw; x++, p += step, u += du) Put(p, in[u >> 16]);
+        }
+    }
 static TBool IsBlack(const void* d, unsigned w, unsigned h, size_t pitch)
     {
     TInt lit = 0;
@@ -181,35 +206,15 @@ static void VideoCb(const void* d, unsigned w, unsigned h, size_t pitch)
     if (dh > gH) { dh = gH; dw = gH * 4 / 3; }
     if (gFull == 1) { dw = gW; dh = gH; }
     if (gFull == 2) dw = dh = Min(240, Min(gW, gH));   // 1:1
-    TInt ox = (gW - dw) / 2, oy = (gH - dh) / 2, du = (w << 16) / dw;
-    const TInt step = gFlip ? -1 : 1;
-    const TUint32 dv = (h << 16) / dh;
-    TUint32 v = 0; TInt last = -1; TUint32* prev = NULL;
-    for (TInt y = 0; y < dh; y++, v += dv)
+    if (gFull == 3) { dw = Min(240, Min(gW, gH * 6 / 5)); dh = dw * 5 / 6; }   // 6:5
+    const TInt ox = (gW - dw) / 2, oy = (gH - dh) / 2;
+    if (g16)
         {
-        TInt sy = v >> 16;
-        if (gIlace) sy &= ~1;   // baris ganjil tidak digambar: pakai baris genap agar tidak bergaris
-        TUint32* p = gOut + (gFlip ? (gH - 1 - oy - y) * gStride + gW - 1 - ox : (oy + y) * gStride + ox);
-        TUint32* low = gFlip ? p - (dw - 1) : p;   // alamat terendah baris ini
-        if (sy == last) { Mem::Copy(low, prev, dw * 4); prev = low; continue; }   // baris kembar: salin saja
-        last = sy; prev = low;
-        const TUint8* row = (const TUint8*)d + sy * pitch;
-        TUint32 u = 0;
-        if (gXrgb)
-            {
-            const TUint32* in = (const TUint32*)row;
-            for (TInt x = 0; x < dw; x++, p += step, u += du) *p = in[u >> 16];
-            }
-        else
-            {
-            const TUint16* in = (const TUint16*)row;
-            for (TInt x = 0; x < dw; x++, p += step, u += du)
-                {
-                TUint32 c = in[u >> 16];
-                *p = ((c & 0xF800) << 8) | ((c & 0x07E0) << 5) | ((c & 0x001F) << 3);
-                }
-            }
+        if (gXrgb) Scale(gOut16, gStride16, (const TUint32*)d, w, h, pitch, dw, dh, ox, oy);
+        else Scale(gOut16, gStride16, (const TUint16*)d, w, h, pitch, dw, dh, ox, oy);
         }
+    else if (gXrgb) Scale(gOut, gStride, (const TUint32*)d, w, h, pitch, dw, dh, ox, oy);
+    else Scale(gOut, gStride, (const TUint16*)d, w, h, pitch, dw, dh, ox, oy);
     gStage = 1;
     }
 extern "C" {
@@ -293,7 +298,7 @@ private:
 // pengaturan menu disimpan agar tidak kembali ke bawaan (orientasi tidak ikut)
 static void CfgFile(TBool aSave)
     {
-    TInt32 c[12] = { 2, gDrc, gClock, gSkip, gAutoSkip, gFps, gFull, gVol, gStretch, gReverb, gInterp, (gIlace ? 1 : 0) | (gNoLight ? 2 : 0) | (gNoBlend ? 4 : 0) };
+    TInt32 c[12] = { 2, gDrc, gClock, gSkip, gAutoSkip, gFps, gFull, gVol, gStretch, gReverb, gInterp, (gIlace ? 1 : 0) | (gNoLight ? 2 : 0) | (gNoBlend ? 4 : 0) | (gBios ? 8 : 0) | (g16 ? 16 : 0) };
     RFs& fs = CEikonEnv::Static()->FsSession(); RFile f;
     TPtr8 p(reinterpret_cast<TUint8*>(c), sizeof(c), sizeof(c));
     _LIT(K, "E:\\PS1\\npsx.cfg");
@@ -303,8 +308,8 @@ static void CfgFile(TBool aSave)
     f.Close();
     if (!ok) return;
     gDrc = c[1] != 0; gClock = Max(0, Min(4, TInt(c[2]))); gSkip = Max(0, Min(4, TInt(c[3])));
-    gAutoSkip = c[4] != 0; gFps = c[5] != 0; gFull = Max(0, Min(2, TInt(c[6]))); gVol = Max(0, Min(400, TInt(c[7])));
-    gStretch = c[8] != 0; gReverb = c[9] != 0; gInterp = c[10] != 0; gIlace = (c[11] & 1) != 0; gNoLight = (c[11] & 2) != 0; gNoBlend = (c[11] & 4) != 0;
+    gAutoSkip = c[4] != 0; gFps = c[5] != 0; gFull = Max(0, Min(3, TInt(c[6]))); gVol = Max(0, Min(400, TInt(c[7])));
+    gStretch = c[8] != 0; gReverb = c[9] != 0; gInterp = c[10] != 0; gIlace = (c[11] & 1) != 0; gNoLight = (c[11] & 2) != 0; gNoBlend = (c[11] & 4) != 0; gBios = (c[11] & 8) != 0; g16 = (c[11] & 16) != 0;
     if (c[0] == 1) { gSkip = 0; gAutoSkip = EFalse; }   // cfg lama: matikan frameskip (penyebab kedip)
     }
 
@@ -321,9 +326,12 @@ public:
         iBmp = new (ELeave) CFbsBitmap;
         User::LeaveIfError(iBmp->Create(Size(), EColor16MU));
         Log(_L8("game: bitmap ok"));
+        iBmp16 = new (ELeave) CFbsBitmap;
+        User::LeaveIfError(iBmp16->Create(Size(), EColor64K));
         gW = Size().iWidth; gH = Size().iHeight;
         gStride = CFbsBitmap::ScanLineLength(gW, EColor16MU) / 4;
-        iBmp->LockHeap(); Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4); iBmp->UnlockHeap();
+        gStride16 = CFbsBitmap::ScanLineLength(gW, EColor64K) / 2;
+        ClearGame();
         Log(_L8("game: bersih ok"));
         iSlot = 1;
         iMenuBmp = new (ELeave) CFbsBitmap;
@@ -379,23 +387,24 @@ public:
         npsx_audio_close();
         if (iLoaded) retro_unload_game();
         if (iInit) retro_deinit();
-        gOut = NULL; delete iBmp;
+        gOut = NULL; gOut16 = NULL; delete iBmp; delete iBmp16;
         delete iMenuGc; delete iMenuDev; delete iMenuBmp;
         if (iFont) iCoeEnv->ScreenDevice()->ReleaseFont(iFont);
         if (iTiny) iCoeEnv->ScreenDevice()->ReleaseFont(iTiny);
         }
     void SizeChanged()   // layar diputar: buat ulang buffer sesuai ukuran baru
         {
-        if (!iFont || !iBmp || !iMenuBmp) return;   // belum selesai dibuat
+        if (!iFont || !iBmp || !iBmp16 || !iMenuBmp) return;   // belum selesai dibuat
         TSize s = Size();
         if (s.iWidth == gW && s.iHeight == gH) return;
         delete iMenuGc; iMenuGc = NULL; delete iMenuDev; iMenuDev = NULL;
-        if (iBmp->Resize(s) != KErrNone || iMenuBmp->Resize(s) != KErrNone) { iQuit = ETrue; return; }
+        if (iBmp->Resize(s) != KErrNone || iMenuBmp->Resize(s) != KErrNone || iBmp16->Resize(s) != KErrNone) { iQuit = ETrue; return; }
         TRAPD(err, iMenuDev = CFbsBitmapDevice::NewL(iMenuBmp));
         if (err != KErrNone || iMenuDev->CreateContext(iMenuGc) != KErrNone) { iQuit = ETrue; return; }
         gW = s.iWidth; gH = s.iHeight; iFpsW = 0; iVolW = 0;
         gStride = CFbsBitmap::ScanLineLength(gW, EColor16MU) / 4;
-        iBmp->LockHeap(); Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4); iBmp->UnlockHeap();
+        gStride16 = CFbsBitmap::ScanLineLength(gW, EColor64K) / 2;
+        ClearGame();
         if (iMenu) RenderMenu();
         }
     void CaptureKeys()   // perlu izin SwEvent (HP di-hack): rebut tombol media/Galeri dari sistem
@@ -535,12 +544,12 @@ public:
         return EKeyWasConsumed;
         }
 private:
-    enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EDrc, EClock, EOrient, EOrientKey, EVolPreset, EVol, EStretch, EBack, EMap, EMapSel, EMapSet, EMapReset, EAutoSkip, EFpsShow, EReverb, EInterp, EModel, ELang, EInterlace, ELight, EBlend };
-    TInt Count() const { return iPage == 0 ? 9 : iPage == 1 ? 12 : iPage == 2 ? 6 : 17; }
+    enum { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EExit, ESkip, EAspect, EDrc, EClock, EOrient, EOrientKey, EVolPreset, EVol, EStretch, EBack, EMap, EMapSel, EMapSet, EMapReset, EAutoSkip, EFpsShow, EReverb, EInterp, EModel, ELang, EInterlace, ELight, EBlend, EBios, E16Bit };
+    TInt Count() const { return iPage == 0 ? 9 : iPage == 1 ? 14 : iPage == 2 ? 6 : 17; }
     TInt IdAt(TInt i) const
         {
         static const TInt p0[] = { EResume, ESave, ELoad, ESlot, EVideo, EAudio, EMap, ELang, EExit };
-        static const TInt p1[] = { ESkip, EAutoSkip, EFpsShow, EAspect, EDrc, EClock, EOrient, EOrientKey, EInterlace, ELight, EBlend, EBack };
+        static const TInt p1[] = { ESkip, EAutoSkip, EFpsShow, EAspect, EDrc, EClock, EOrient, EOrientKey, EInterlace, ELight, EBlend, EBios, E16Bit, EBack };
         static const TInt p2[] = { EVolPreset, EVol, EStretch, EReverb, EInterp, EBack };
         if (iPage == 3) return i == 0 ? TInt(EModel) : i < 15 ? 99 + i : i == 15 ? TInt(EMapReset) : TInt(EBack);
         return iPage == 0 ? p0[i] : iPage == 1 ? p1[i] : p2[i];
@@ -550,7 +559,7 @@ private:
         {
         iMenu = EFalse; iFpsW = 0; iVolW = 0; CfgFile(ETrue);
         iCount = 0; gDrawn = 0; iStatMs = User::NTickCount();
-        iBmp->LockHeap(); Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4); iBmp->UnlockHeap();
+        ClearGame();
         if (!iIdle->IsActive()) iIdle->Start(TCallBack(Step, this));
         }
     void Back()
@@ -563,7 +572,12 @@ private:
         TBool old = gFlip;
         gOrient = aNew; gPad = 0;
         if (old != (gOrient >= 3))   // gambar terakhir ikut diputar 180
-            { iBmp->LockHeap(); Mirror(iBmp->DataAddress()); iBmp->UnlockHeap(); }
+            {
+            iBmp->LockHeap(); Mirror(iBmp->DataAddress());
+            TUint16* q = (TUint16*)iBmp16->DataAddress();
+            for (TInt i = 0, j = gStride16 * gH - 1; i < j; i++, j--) { TUint16 t = q[i]; q[i] = q[j]; q[j] = t; }
+            iBmp->UnlockHeap();
+            }
         ApplyOrient();
         }
     void Change(TInt aDir)
@@ -577,7 +591,13 @@ private:
         else if (id == ELang) { gUser[14] ^= 2; KeyFile(ETrue); }
         else if (id == EReverb) { gReverb = !gReverb; gChanged = ETrue; }
         else if (id == EInterp) { gInterp = !gInterp; gChanged = ETrue; }
-        else if (id == EAspect) gFull = (gFull + aDir + 3) % 3;
+        else if (id == EAspect) gFull = (gFull + aDir + 4) % 4;
+        else if (id == E16Bit)
+            {
+            g16 = !g16;
+            if (g16) { iBmp->LockHeap(); CopyRect(ETrue, 0, 0, gW, gH); iBmp->UnlockHeap(); }
+            }
+        else if (id == EBios) { gBios = !gBios; gChanged = ETrue; }
         else if (id == EInterlace) { gIlace = !gIlace; gChanged = ETrue; }
         else if (id == ELight) { gNoLight = !gNoLight; gChanged = ETrue; }
         else if (id == EBlend) { gNoBlend = !gNoBlend; gChanged = ETrue; }
@@ -675,11 +695,42 @@ private:
             case EBlend: aText.Copy(gNoBlend ? TX("Transparansi: OFF", "Transparency: OFF") : TX("Transparansi: ON", "Transparency: ON")); break;
             case EReverb: aText.Copy(gReverb ? _L("Reverb: ON") : _L("Reverb: OFF")); break;
             case EInterp: aText.Copy(gInterp ? TX("Interpolasi suara: ON", "Sound interpolation: ON") : TX("Interpolasi suara: OFF", "Sound interpolation: OFF")); break;
+            case E16Bit: aText.Copy(g16 ? TX("Layar 16-bit: ON", "16-bit screen: ON") : TX("Layar 16-bit: OFF", "16-bit screen: OFF")); break;
+            case EBios: aText.Copy(gBios ? TX("Tampilkan BIOS: ON", "Show BIOS: ON") : TX("Tampilkan BIOS: OFF", "Show BIOS: OFF")); break;
             case EFpsShow: aText.Copy(gFps ? TX("Tampilkan FPS: ON", "Show FPS: ON") : TX("Tampilkan FPS: OFF", "Show FPS: OFF")); break;
-            case EAspect: aText.Copy(gFull == 1 ? TX("Aspect Ratio: Layar penuh", "Aspect Ratio: Full screen")
+            case EAspect: aText.Copy(gFull == 3 ? TX("Aspect Ratio: 6:5 (240x200)", "Aspect Ratio: 6:5 (240x200)")
+                                      : gFull == 1 ? TX("Aspect Ratio: Layar penuh", "Aspect Ratio: Full screen")
                                       : gFull == 2 ? TX("Aspect Ratio: 1:1 (240x240)", "Aspect Ratio: 1:1 (240x240)") : TX("Aspect Ratio: 4:3", "Aspect Ratio: 4:3")); break;
             default: aText.Copy(TX("<  Kembali", "<  Back")); break;
             }
+        }
+    void ClearGame()   // hitamkan kedua buffer game (32 dan 16-bit)
+        {
+        iBmp->LockHeap();
+        Mem::FillZ(iBmp->DataAddress(), gStride * gH * 4);
+        Mem::FillZ(iBmp16->DataAddress(), gStride16 * gH * 2);
+        iBmp->UnlockHeap();
+        }
+    // salin satu kotak antar buffer; heap bitmap harus sudah dikunci
+    void CopyRect(TBool aTo16, TInt aX, TInt aY, TInt aW, TInt aH)
+        {
+        for (TInt y = aY; y < aY + aH; y++)
+            {
+            TUint32* a = iBmp->DataAddress() + y * gStride + aX;
+            TUint16* b = (TUint16*)iBmp16->DataAddress() + y * gStride16 + aX;
+            for (TInt x = 0; x < aW; x++)
+                if (aTo16) Put(b + x, a[x]); else Put(a + x, b[x]);
+            }
+        }
+    void Tag(TInt aRow, TInt aX, TInt aW)
+        {
+        if (!aW) return;
+        if (!g16) { DrawTag(aRow, aX, aW); return; }
+        // 16-bit: olah di buffer 32-bit lalu kembalikan
+        const TInt x0 = gFlip ? gW - aX - aW : aX, y0 = gFlip ? gH - 26 : 6;
+        CopyRect(EFalse, x0, y0, aW, 20);
+        DrawTag(aRow, aX, aW);
+        CopyRect(ETrue, x0, y0, aW, 20);
         }
     void Mirror(TUint32* aBits)   // putar 180 derajat di tempat
         {
@@ -741,6 +792,7 @@ private:
             note = TRect((gW - w) / 2, ny, (gW + w) / 2, ny + 20);
             }
         iBmp->LockHeap();
+        if (g16) CopyRect(EFalse, 0, 0, gW, gH);   // latar menu dari gambar 16-bit
         const TUint32* src = iBmp->DataAddress();
         TUint32* dst = iMenuBmp->DataAddress();
         TInt count = gStride * gH;
@@ -847,6 +899,7 @@ private:
         TInt iw = gW, ih = gW * 3 / 4;
         if (ih > gH) { ih = gH; iw = gH * 4 / 3; }
         if (gFull == 2) iw = ih = Min(240, Min(gW, gH));
+        if (gFull == 3) { iw = Min(240, Min(gW, gH * 6 / 5)); ih = iw * 5 / 6; }
         TInt cw = 0;
         if (gFull != 1)
             {
@@ -857,9 +910,10 @@ private:
             {
             TUint32* c = iBmp->DataAddress() + gStride * (gFlip ? gH - 26 : 6) + (gFlip ? gW - 6 - cw : 6);
             for (TInt y = 0; y < 20; y++, c += gStride) Mem::FillZ(c, cw * 4);
+            if (g16) CopyRect(ETrue, gFlip ? gW - 6 - cw : 6, gFlip ? gH - 26 : 6, cw, 20);
             }
-        DrawTag(0, 6, iFpsW);                              // FPS: kiri atas
-        if (iToast) DrawTag(20, gW - 6 - iVolW, iVolW);    // volume: kanan atas
+        Tag(0, 6, iFpsW);                              // FPS: kiri atas
+        if (iToast) Tag(20, gW - 6 - iVolW, iVolW);    // volume: kanan atas
         }
     void ClearVol()   // hapus kotak volume yang tertinggal di bidang hitam
         {
@@ -867,6 +921,7 @@ private:
         iBmp->LockHeap();
         TUint32* p = iBmp->DataAddress() + gStride * (gFlip ? gH - 26 : 6) + (gFlip ? 6 : gW - 6 - iVolW);
         for (TInt y = 0; y < 20; y++, p += gStride) Mem::FillZ(p, iVolW * 4);
+        if (g16) CopyRect(ETrue, gFlip ? 6 : gW - 6 - iVolW, gFlip ? gH - 26 : 6, iVolW, 20);
         iBmp->UnlockHeap();
         iVolW = 0;
         }
@@ -882,7 +937,7 @@ private:
         if (g->iDueUs < -100000) g->iDueUs = 0;   // tertinggal jauh (menu/lambat): jangan dikejar
         if (g->iDueUs > 1000) User::After(g->iDueUs);
         g->iDueUs += g->iFrameUs;
-        g->iBmp->LockHeap(); gOut = g->iBmp->DataAddress();
+        g->iBmp->LockHeap(); gOut = g->iBmp->DataAddress(); gOut16 = (TUint16*)g->iBmp16->DataAddress();
         TBool trace = g->iFrames < 3;   // hanya 3 frame pertama
         if (trace) Log(_L8("frame: run"));
         User::SetExceptionHandler(CrashHandler, 0xffffffff);
@@ -938,7 +993,7 @@ private:
             {
             // menggambar teks harus di luar LockHeap
             if (g->iRemake) { g->iRemake = EFalse; g->MakeFps(); }
-            g->iBmp->LockHeap(); gOut = g->iBmp->DataAddress();
+            g->iBmp->LockHeap(); gOut = g->iBmp->DataAddress(); gOut16 = (TUint16*)g->iBmp16->DataAddress();
             g->DrawFps();
             g->iBmp->UnlockHeap();
             }
@@ -954,9 +1009,9 @@ private:
         }
     void Draw(const TRect&) const
         {
-        SystemGc().BitBlt(TPoint(0, 0), iMenu ? iMenuBmp : iBmp);
+        SystemGc().BitBlt(TPoint(0, 0), iMenu ? iMenuBmp : g16 ? iBmp16 : iBmp);
         }
     CFbsBitmap* iBmp; CIdle* iIdle; TCallBack iDoneCb; TBool iQuit, iInit, iLoaded, iMenu, iArmed; TInt iSel, iPage, iSlot, iFrameUs, iDueUs; TUint32 iLastMs;
-    CFbsBitmap* iMenuBmp; CFbsBitmapDevice* iMenuDev; CFbsBitGc* iMenuGc; CFont* iFont; CFont* iTiny;
+    CFbsBitmap* iBmp16; CFbsBitmap* iMenuBmp; CFbsBitmapDevice* iMenuDev; CFbsBitGc* iMenuGc; CFont* iFont; CFont* iTiny;
     TBuf<80> iName; TBuf<40> iNote; TInt iFrames; TBool iWait; TInt iBtn, iCount, iShownFps, iShownDrawn, iFpsW, iVolW; TBool iRemake; TBool iToast; TUint32 iToastMs; TInt32 iCap[64]; TInt iCaps; TInt iLastDrawn; TUint32 iStatMs;
     };
